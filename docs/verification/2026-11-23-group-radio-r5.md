@@ -209,6 +209,12 @@ Next gate allowed
   - **架构门禁与自动回归** `629a985` 与 `629a985..1c26704` 均经独立只读 `motointercom-product-architect` 复审获得 **`APPROVED`（P0 0 / P1 0）**。Node `npm test` **60/60** 全部通过（含 `entitlement.test.mjs` 11/11，覆盖加密解密、密文篡改 fail-closed、历史空密文 `404`、`portal-sso` 在途 `reveal`/`mint`/`load` + `401`/登出终止边界以及 3 类迟到 `overrideToken` 认证竞态）。本地与 Chromium Playwright 端到端实测通过，零控制台、零页面与零 CSP 报错。
   - **线上部署与一致性核验（`group.toneride.top` / `110.41.77.64`）** 部署前已备份至 `/var/backups/moto-group-cloud/before-code-reveal-20261127`，`/srv/group-cloud` 全部 10 个运行文件 SHA-256 与本地仓库逐一一致（其中 `admin-ui/admin.js` 本地、远端磁盘与服务内存加载三方 SHA-256 均为 `750bdcaf589da31f10b0cbad56d27073c0fdadcde1c044f6527e5a5d0dcdd7f6`）。`moto-group-cloud.service` 处于 `active`，`/var/lib/moto-group-cloud` 属主为 `groupcloud:groupcloud`。10 个存量 `wechat-beta-1` 测试码已完成 HMAC 核对与密文回填，回环 `GET /admin/v1/codes`、`POST /admin/v1/codes/:codeId/reveal`、`codes-cli.mjs reveal-code`、审计日志无明文泄漏、Nginx `toneride-group-sso.conf` 令牌哈希一致性及外网 `/healthz`（`200`）与未登录 `/admin`（`302 -> entry.toneride.top`）检查全部通过。
 
+- **11 月 29 日成员行发言指示与 `preview.11` 正式签名包（Source `03b5fcfea465c3e49c4a63c4735dd26509d89001`）**
+  - 三种群组模式共用成员行的右侧发言图标，接入本人和队友的本地及云端语音状态。已在 Android 模拟器用演示状态核对发言和静默画面。
+  - 独立架构复核 `APPROVED`，P0、P1、P2 均为 0。预览版单测 304/304 通过，设备测试 APK 的 Kotlin 源码编译通过。正式签名变体单测 1/1 通过，Lint 0 错误、99 警告。
+  - 正式 APK `motocom-group-2.3.0-r5.preview.11-33e055af.apk`（119,901,271 字节），SHA-256 `33e055af20690a41af534ee07fdae757769aa30f5353be540e13fd95ca5ad8ed`。包名 `com.kuma.motointercom.group.preview`，版本 `2.3.0-r5.preview.11+03b5fcf`，`versionCode=17`。非 debuggable，无演示 Activity，16 KB 对齐和 v1/v2/v3 验签均通过，分发证书 SHA-256 `26833c0bb88a8754b7d7ee0431adb2707a1fb50ef730d8087bbba99eb328caca`。
+  - 小米 13 从 `preview.10` 覆盖升级，设备回读版本身份一致，冷启动 `GroupActivity` 成功。双机真实语音的图标亮灭仍待实测。
+
 ## 仍待完成的物理设备门禁（NOT RUN）
 
 0. **R5 路线 A（Fast Connection API）双机/多机真机 0 弹窗矩阵**。小米 13 的单机 2.4 GHz 预设 GO 建组与释放在 `preview.3` 和 `preview.4` 均已通过。仍需第二台 Android 10+ 真机验证客户端 `GroupWifiP2pClient` 在亮屏、后台及息屏时静默加入和重连，以及多端并发加入、50 米邻近探测和后台预连后的语音回切。
