@@ -26,6 +26,7 @@ internal class DecodedAudioPlayout(
     private val onPlaying: (Boolean) -> Unit,
     private val onWritten: () -> Unit,
     private val onError: (Throwable) -> Unit,
+    private val onAudibleFrame: ((ByteArray) -> Unit)? = null,
     private val createPlayback: (Int, Int) -> PcmPlayback = ::androidPcmPlayback
 ) : AudioTrackSink, Closeable {
     private data class Frame(val rate: Int, val channels: Int, val bytes: ByteArray)
@@ -98,6 +99,7 @@ internal class DecodedAudioPlayout(
         data.duplicate().get(copy)
         if (muted) copy.fill(0)
         if (!lease.current()) return
+        if (!muted) onAudibleFrame?.invoke(copy)
         val frame = Frame(rate, channels, copy)
         if (!lease.queue.offer(frame)) {
             lease.queue.poll() // Drop the oldest frame instead of growing latency or blocking the decoder.

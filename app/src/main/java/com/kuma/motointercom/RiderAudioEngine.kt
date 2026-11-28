@@ -43,7 +43,8 @@ internal data class RiderMediaSessionCallbacks(
     val freezeConnectionLoss: (() -> ConnectionLossObservation?)? = null,
     val onConnectionStateObserved: ((NativeConnectionObservation) -> Unit)? = null,
     val controlIsOpen: () -> Boolean = { true },
-    val initialPlaybackMuted: Boolean = false
+    val initialPlaybackMuted: Boolean = false,
+    val onAudibleRemoteFrame: ((ByteArray) -> Unit)? = null
 )
 
 internal interface RiderMediaSession : Closeable {
@@ -1115,6 +1116,7 @@ internal class RiderAudioEngine(
         var remoteAudioTrack: AudioTrack? = null // RTC queue owns attachment/removal.
         val playout = DecodedAudioPlayout(
             permits = { revision -> !closed.get() && this in activeSessions && !this@RiderAudioEngine.closed.get() && audioIoGate.allows(revision) },
+            onAudibleFrame = callbacks.onAudibleRemoteFrame,
             onPlaying = { value ->
                 rendering = value && !closed.get()
                 ioEvidence.playing(!audioSuspended && activeSessions.any { it.rendering && !it.closed.get() })

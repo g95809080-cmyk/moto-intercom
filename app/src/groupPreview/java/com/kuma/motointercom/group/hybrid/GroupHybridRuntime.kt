@@ -427,6 +427,7 @@ internal class GroupHybridRuntime(
         is GroupSessionEvent.Closed -> GroupHybridInternalEvent.LocalChannelClosed(epoch, event.channel)
         is GroupSessionEvent.ControlFailed -> GroupHybridInternalEvent.LocalControlFailed(epoch, event.attempt)
         is GroupSessionEvent.AudioAvailable -> GroupHybridInternalEvent.LocalAudioAvailable(epoch, event.available)
+        is GroupSessionEvent.LocalSpeakersChanged -> GroupHybridInternalEvent.LocalActiveSpeakers(epoch, event.deviceIds)
         is GroupSessionEvent.Evidence -> GroupHybridInternalEvent.LocalVoiceEvidence(epoch, event.evidence)
         is GroupSessionEvent.Outgoing -> GroupHybridInternalEvent.LocalOutgoing(epoch, event.lease, event.message)
         is GroupSessionEvent.MediaFailed -> GroupHybridInternalEvent.LocalMediaFailed(epoch, event.lease)

@@ -21,6 +21,7 @@ import com.ss.bytertc.engine.data.AudioPropertiesConfig
 import com.ss.bytertc.engine.data.AudioSampleRate
 import com.ss.bytertc.engine.data.AudioRoute
 import com.ss.bytertc.engine.data.EngineConfig
+import com.ss.bytertc.engine.data.LocalAudioPropertiesInfo
 import com.ss.bytertc.engine.data.PublishState
 import com.ss.bytertc.engine.data.PublishStateChangeReason
 import com.ss.bytertc.engine.data.RemoteAudioPropertiesInfo
@@ -36,6 +37,8 @@ import com.ss.bytertc.engine.type.RTCRoomStats
 import com.ss.bytertc.engine.type.RoomState
 import com.ss.bytertc.engine.type.RoomStateChangeReason
 import com.ss.bytertc.engine.utils.IAudioFrame
+
+private const val SPEAKER_EXPIRY_MS = 1_000L
 
 internal fun volcRoomStateEvent(state: Int): GroupRtcEvent = when (state) {
     0 -> GroupRtcEvent.Joined
@@ -170,6 +173,83 @@ internal class VolcRoomEventGate {
     }
 }
 
+internal class VolcActiveSpeakerState {
+    private var selfRtcUserId: String? = null
+    private var localMuted = false
+    private var focusSuspended = false
+    private var localSpeaking = false
+    private var remoteActiveUserIds: Set<String> = emptySet()
+    private var allowedRemoteUsers = emptySet<String>()
+    private var lastEmitted: Set<String> = emptySet()
+
+    fun configureSession(selfUserId: String, startMuted: Boolean) {
+        selfRtcUserId = selfUserId.takeIf { it.isNotBlank() }
+        localMuted = startMuted
+    }
+
+    fun onLocalAudioProperties(speaking: Boolean): Set<String>? {
+        localSpeaking = speaking && !localMuted && !focusSuspended
+        return computeChanged()
+    }
+
+    fun onRemoteAudioProperties(activeUserIds: Set<String>): Set<String>? {
+        remoteActiveUserIds = if (focusSuspended) emptySet() else activeUserIds.intersect(allowedRemoteUsers) - selfRtcUserId.orEmpty()
+        return computeChanged()
+    }
+
+    fun onUserLeft(userId: String): Set<String>? {
+        if (userId !in remoteActiveUserIds) return null
+        remoteActiveUserIds = remoteActiveUserIds - userId
+        return computeChanged()
+    }
+
+    fun setLocalMuted(muted: Boolean): Set<String>? {
+        localMuted = muted
+        if (muted) localSpeaking = false
+        return computeChanged()
+    }
+
+    fun setFocusSuspended(suspended: Boolean): Set<String>? {
+        focusSuspended = suspended
+        if (suspended) {
+            localSpeaking = false
+            remoteActiveUserIds = emptySet()
+        }
+        return computeChanged()
+    }
+
+    fun setAllowedRemoteUsers(userIds: Set<String>): Set<String>? {
+        allowedRemoteUsers = userIds.toSet()
+        remoteActiveUserIds = remoteActiveUserIds.intersect(allowedRemoteUsers)
+        return computeChanged()
+    }
+
+    fun reset() {
+        selfRtcUserId = null
+        localMuted = false
+        focusSuspended = false
+        localSpeaking = false
+        remoteActiveUserIds = emptySet()
+        allowedRemoteUsers = emptySet()
+        lastEmitted = emptySet()
+    }
+
+    private fun computeSnapshot(): Set<String> = buildSet {
+        addAll(remoteActiveUserIds)
+        val selfId = selfRtcUserId
+        if (localSpeaking && !localMuted && !focusSuspended && !selfId.isNullOrBlank()) {
+            add(selfId)
+        }
+    }
+
+    private fun computeChanged(): Set<String>? {
+        val next = computeSnapshot()
+        if (next == lastEmitted) return null
+        lastEmitted = next
+        return next
+    }
+}
+
 internal class VolcGroupRtcMedia(
     context: Context,
     private val onEvent: (GroupRtcEvent) -> Unit,
@@ -190,6 +270,9 @@ internal class VolcGroupRtcMedia(
     private var roomJoined = false
     private val eventGate = VolcRoomEventGate()
     private val remoteMuteTracker = VolcRemoteAudioMuteTracker()
+    private val speakerState = VolcActiveSpeakerState()
+    private val expireLocalSpeaker = Runnable { emitSpeakerChangeOnMain(speakerState.onLocalAudioProperties(false)) }
+    private val expireRemoteSpeakers = Runnable { emitSpeakerChangeOnMain(speakerState.onRemoteAudioProperties(emptySet())) }
     private val audioFocus = AndroidIntercomAudioFocus(appContext)
     private val diagnostics = GroupDiagnostics()
 
@@ -206,6 +289,7 @@ internal class VolcGroupRtcMedia(
         selectedRoute = route
         focusSuspended = false
         eventGate.reset()
+        speakerState.configureSession(token.rtcUserId, startMuted)
         val engineConfig = EngineConfig().apply {
             context = appContext
             appID = token.appId
@@ -223,6 +307,18 @@ internal class VolcGroupRtcMedia(
                 }
             }
 
+            override fun onLocalAudioPropertiesReport(
+                audioPropertiesInfos: Array<LocalAudioPropertiesInfo>?
+            ) {
+                val speaking = audioPropertiesInfos?.any { (it.audioPropertiesInfo?.vad ?: 0) != 0 } == true
+                main.post {
+                    if (closed || !roomJoined || eventGate.isTerminal()) return@post
+                    main.removeCallbacks(expireLocalSpeaker)
+                    if (speaking && !localMuted && !focusSuspended) main.postDelayed(expireLocalSpeaker, SPEAKER_EXPIRY_MS)
+                    emitSpeakerChangeOnMain(speakerState.onLocalAudioProperties(speaking))
+                }
+            }
+
             override fun onRemoteAudioPropertiesReport(
                 audioPropertiesInfos: Array<RemoteAudioPropertiesInfo>?,
                 totalRemoteVolume: Int
@@ -234,16 +330,20 @@ internal class VolcGroupRtcMedia(
                         if (!userId.isNullOrBlank() && !streamId.isNullOrBlank()) userId to streamId else null
                     }
                     .orEmpty()
-                if (discovered.isNotEmpty()) {
-                    main.post { discovered.forEach { (userId, streamId) -> observeRemoteAudioStream(userId, streamId, true) } }
-                }
                 val active = audioPropertiesInfos
-                    ?.filter { it.audioPropertiesInfo?.vad != 0 }
+                    ?.filter { (it.audioPropertiesInfo?.vad ?: 0) != 0 }
                     ?.mapNotNull { it.streamInfo?.userId }
                     ?.filter { it.isNotBlank() }
                     ?.toSet()
                     .orEmpty()
-                reportRtcEvent(GroupRtcEvent.ActiveSpeakers(active))
+                main.post {
+                    if (closed || eventGate.isTerminal()) return@post
+                    discovered.forEach { (userId, streamId) -> observeRemoteAudioStream(userId, streamId, true) }
+                    if (!roomJoined) return@post
+                    main.removeCallbacks(expireRemoteSpeakers)
+                    if (active.isNotEmpty() && !focusSuspended) main.postDelayed(expireRemoteSpeakers, SPEAKER_EXPIRY_MS)
+                    emitSpeakerChangeOnMain(speakerState.onRemoteAudioProperties(active))
+                }
             }
 
             override fun onError(error: Int) {
@@ -370,7 +470,12 @@ internal class VolcGroupRtcMedia(
             }
 
             override fun onUserLeave(uid: String?, reason: Int) {
-                if (!uid.isNullOrBlank()) main.post { if (!closed) remoteMuteTracker.onUserLeft(uid) }
+                if (!uid.isNullOrBlank()) main.post {
+                    if (!closed) {
+                        remoteMuteTracker.onUserLeft(uid)
+                        emitSpeakerChangeOnMain(speakerState.onUserLeft(uid))
+                    }
+                }
             }
 
             override fun onLeaveRoom(stats: RTCRoomStats?) {
@@ -414,10 +519,14 @@ internal class VolcGroupRtcMedia(
         if (closed) return
         localMuted = muted
         applyLocalMute()
+        emitSpeakerChangeOnMain(speakerState.setLocalMuted(muted))
     }
 
     override fun setAllowedRemoteUsers(userIds: Set<String>) {
-        if (!closed) remoteMuteTracker.setAllowedUsers(userIds, ::applyRemoteStreamMute)
+        if (!closed) {
+            remoteMuteTracker.setAllowedUsers(userIds, ::applyRemoteStreamMute)
+            emitSpeakerChangeOnMain(speakerState.setAllowedRemoteUsers(userIds))
+        }
     }
 
     override fun selectRoute(route: AudioRouteSelection) {
@@ -431,6 +540,8 @@ internal class VolcGroupRtcMedia(
     override fun close() {
         if (closed) return
         closed = true
+        main.removeCallbacks(expireLocalSpeaker)
+        main.removeCallbacks(expireRemoteSpeakers)
         val activeRoom = room
         val activeEngine = engine
         room = null
@@ -442,6 +553,7 @@ internal class VolcGroupRtcMedia(
         roomJoined = false
         focusSuspended = false
         eventGate.reset()
+        speakerState.reset()
         roomHandler = null
         engineHandler = null
         releaseVolcRtcResources(
@@ -478,6 +590,14 @@ internal class VolcGroupRtcMedia(
         remoteMuteTracker.mutedStreamIds().forEach { streamId -> applyRemoteStreamMute(streamId, true) }
     }
 
+    private fun emitSpeakerChangeOnMain(changed: Set<String>?) {
+        if (changed == null || closed || !roomJoined || eventGate.isTerminal()) return
+        val event = GroupRtcEvent.ActiveSpeakers(changed)
+        if (eventGate.accept(event)) {
+            onEvent(event)
+        }
+    }
+
     private fun reportRtcEvent(event: GroupRtcEvent) {
         main.post {
             if (closed) return@post
@@ -488,6 +608,9 @@ internal class VolcGroupRtcMedia(
                 syncMutedPeers()
             } else if (event is GroupRtcEvent.JoinFailed || event is GroupRtcEvent.ConnectionLost) {
                 roomJoined = false
+                main.removeCallbacks(expireLocalSpeaker)
+                main.removeCallbacks(expireRemoteSpeakers)
+                speakerState.reset()
             }
             onEvent(event)
         }
@@ -512,6 +635,7 @@ internal class VolcGroupRtcMedia(
                     if (focusSuspended) return@post
                     focusSuspended = true
                     applyLocalMute()
+                    emitSpeakerChangeOnMain(speakerState.setFocusSuspended(true))
                     room?.pauseAllSubscribedStreamAudio()
                     engine?.setPlaybackVolume(0)
                 }
@@ -519,6 +643,7 @@ internal class VolcGroupRtcMedia(
                     if (!focusSuspended) return@post
                     focusSuspended = false
                     applyLocalMute()
+                    emitSpeakerChangeOnMain(speakerState.setFocusSuspended(false))
                     room?.resumeAllSubscribedStreamAudio()
                     engine?.setPlaybackVolume(100)
                     syncMutedPeers()

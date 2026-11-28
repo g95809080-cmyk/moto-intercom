@@ -12,6 +12,25 @@ import org.junit.Test
 
 class VolcGroupRtcMediaStateTest {
     @Test
+    fun speakerReportsMergeAndRestoringAudioRequiresFreshSamples() {
+        val speakers = VolcActiveSpeakerState()
+        assertNull(speakers.setAllowedRemoteUsers(setOf("peer")))
+        speakers.configureSession("self", startMuted = true)
+        assertNull(speakers.onLocalAudioProperties(true))
+        assertEquals(setOf("peer"), speakers.onRemoteAudioProperties(setOf("peer", "outsider", "self")))
+        assertNull(speakers.setLocalMuted(false))
+        assertEquals(setOf("peer", "self"), speakers.onLocalAudioProperties(true))
+        assertEquals(setOf("self"), speakers.setAllowedRemoteUsers(emptySet()))
+        assertNull(speakers.setAllowedRemoteUsers(setOf("peer")))
+        assertEquals(emptySet<String>(), speakers.setFocusSuspended(true))
+        assertNull(speakers.onLocalAudioProperties(true))
+        assertNull(speakers.onRemoteAudioProperties(setOf("peer")))
+        assertNull(speakers.setFocusSuspended(false))
+        assertEquals(setOf("self"), speakers.onLocalAudioProperties(true))
+        assertEquals(emptySet<String>(), speakers.onLocalAudioProperties(false))
+    }
+
+    @Test
     fun roomStateZeroIsJoinedAndNonZeroIsTheSdkErrorCode() {
         assertEquals(GroupRtcEvent.Joined, volcRoomStateEvent(0))
 

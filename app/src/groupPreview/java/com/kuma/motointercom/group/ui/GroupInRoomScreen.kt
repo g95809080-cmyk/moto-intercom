@@ -1,5 +1,9 @@
 package com.kuma.motointercom.group.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -109,12 +114,11 @@ internal fun GroupInRoomContent(
     val inRoom = snapshot?.phase == GroupPhase.IN_ROOM
     val actionsEnabled = inRoom && snapshot?.channelSwitching != true &&
         snapshot?.transportSwitching != true && snapshot?.cloudOffline != true
-    val occupiedMembers = remember(room, snapshot?.activeSpeakerIds, snapshot?.local?.deviceId, snapshot?.names) {
+    val occupiedMembers = remember(room, snapshot?.local?.deviceId, snapshot?.names) {
         room?.members
             ?.filter { it.status != GroupMemberStatus.WAITING }
             ?.sortedWith(
                 compareBy<GroupMember> { it.lease.deviceId != room.ownerId }
-                    .thenBy { it.lease.deviceId !in (snapshot?.activeSpeakerIds ?: emptySet()) }
                     .thenBy { it.lease.deviceId != snapshot?.local?.deviceId }
                     .thenBy { snapshot?.names?.get(it.lease.deviceId).orEmpty() }
             )
@@ -708,62 +712,8 @@ internal fun GroupInRoomContent(
             }
         }
 
-        val activeSpeakers = occupiedMembers.filter { it.lease.deviceId in snapshot.activeSpeakerIds }
-        if (snapshot.activeSpeakerIds.isNotEmpty()) {
-            Text(
-                text = "正在发言：" + snapshot.activeSpeakerIds.joinToString("、") {
-                    snapshot.names[it] ?: "骑士"
-                },
-                style = GroupGlassTypography.seatTitle,
-                color = colors.textPrimary,
-                modifier = Modifier.testTag("network_active_speakers")
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                activeSpeakers.forEach { speaker ->
-                    val speakerId = speaker.lease.deviceId
-                    val speakerName = snapshot.names[speakerId] ?: "骑士"
-                    val isOwnerSpeaker = speaker.role == GroupRole.OWNER
-                    GlassCard(
-                        modifier = Modifier.width(106.dp),
-                        containerColor = if (isOwnerSpeaker) colors.speakingSurface else colors.infoSoft,
-                        borderColor = if (isOwnerSpeaker) colors.limeActiveBorder else colors.statusCloud.copy(alpha = 0.4f),
-                        cornerRadius = 18.dp,
-                        contentPadding = PaddingValues(12.dp)
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            RiderAvatar(
-                                seed = speakerId,
-                                name = speakerName,
-                                online = true,
-                                reconnecting = false,
-                                size = 40.dp
-                            )
-                            Text(
-                                text = speakerName,
-                                style = GroupGlassTypography.pill,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            GlassWaveformBars(
-                                color = if (isOwnerSpeaker) colors.statusOnline else colors.statusCloud,
-                                animated = true
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
+        val visibleMembers = if (showAllMembers) occupiedMembers else occupiedMembers.take(12)
+        val hiddenSpeakers = occupiedMembers.drop(visibleMembers.size).count { it.lease.deviceId in snapshot.activeSpeakerIds }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -773,41 +723,44 @@ internal fun GroupInRoomContent(
                 text = "成员列表（${occupiedMembers.size}/${snapshot.maxMembers}）",
                 style = GroupGlassTypography.seatTitle,
                 color = colors.textPrimary,
-                modifier = Modifier.testTag("group_member_count")
+                modifier = Modifier.weight(1f).testTag("group_member_count")
             )
             if (occupiedMembers.size > 12) {
                 TextButton(
                     onClick = { showAllMembers = !showAllMembers },
                     modifier = Modifier.testTag("toggle_all_members")
                 ) {
-                    Text(if (showAllMembers) "收起" else "展开全部 >")
+                    Text(
+                        when {
+                            showAllMembers -> "收起"
+                            hiddenSpeakers > 0 -> "$hiddenSpeakers 人发言 ›"
+                            else -> "展开全部 >"
+                        }
+                    )
                 }
             }
         }
 
-        val visibleMembers = if (showAllMembers || occupiedMembers.size <= 12) {
-            occupiedMembers
-        } else {
-            occupiedMembers.take(12)
-        }
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 22.dp,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
         ) {
             visibleMembers.forEach { member ->
-                UnifiedMemberRow(
-                    member = member,
-                    room = room,
-                    snapshot = snapshot,
-                    selfBusyPrivate = selfBusyPrivate,
-                    actionsEnabled = actionsEnabled,
-                    onAction = onAction,
-                    onSelectRole = { onSelectRoleTarget(member.lease.deviceId) },
-                    onOpenGovernance = {
-                        onOpenSheet(GroupInRoomSheet.Governance(GovernanceMemberTarget.from(member.lease)))
-                    }
-                )
+                key(member.lease) {
+                    UnifiedMemberRow(
+                        member = member,
+                        room = room,
+                        snapshot = snapshot,
+                        selfBusyPrivate = selfBusyPrivate,
+                        actionsEnabled = actionsEnabled,
+                        onAction = onAction,
+                        onSelectRole = { onSelectRoleTarget(member.lease.deviceId) },
+                        onOpenGovernance = {
+                            onOpenSheet(GroupInRoomSheet.Governance(GovernanceMemberTarget.from(member.lease)))
+                        }
+                    )
+                }
             }
             val remainingSeats = snapshot.maxMembers - occupiedMembers.size
             if (remainingSeats > 0 && heroCodeDigits != null) {
@@ -1106,12 +1059,11 @@ internal fun GroupInRoomSheetOverlay(
     val inRoom = snapshot?.phase == GroupPhase.IN_ROOM
     val actionsEnabled = inRoom && snapshot?.channelSwitching != true &&
         snapshot?.transportSwitching != true && snapshot?.cloudOffline != true
-    val occupiedMembers = remember(room, snapshot?.activeSpeakerIds, snapshot?.local?.deviceId, snapshot?.names) {
+    val occupiedMembers = remember(room, snapshot?.local?.deviceId, snapshot?.names) {
         room?.members
             ?.filter { it.status != GroupMemberStatus.WAITING }
             ?.sortedWith(
                 compareBy<GroupMember> { it.lease.deviceId != room.ownerId }
-                    .thenBy { it.lease.deviceId !in (snapshot?.activeSpeakerIds ?: emptySet()) }
                     .thenBy { it.lease.deviceId != snapshot?.local?.deviceId }
                     .thenBy { snapshot?.names?.get(it.lease.deviceId).orEmpty() }
             )
@@ -1623,11 +1575,11 @@ private fun UnifiedMemberRow(
 
     val statusText = when {
         isReconnecting -> "重连中，席位暂时保留"
+        isSpeaking -> "正在发言"
         isNetwork && !isSelf -> "已加入"
         isNetwork && snapshot.networkMediaState == GroupNetworkMediaState.JOINED -> "RTC 在线"
         isNetwork -> "等待 RTC 语音"
         isInPrivate -> "私聊中"
-        isSpeaking -> "正在发言"
         !member.audioAvailable -> "音频待就绪"
         else -> "收听中"
     }
@@ -1732,11 +1684,24 @@ private fun UnifiedMemberRow(
                             )
                         }
                     }
-                    if (isSpeaking) {
-                        GlassWaveformBars(
-                            color = if (isInPrivate) colors.statusPrivate else colors.statusOnline,
-                            animated = true
-                        )
+                    AnimatedVisibility(
+                        visible = isSpeaking,
+                        enter = fadeIn(tween(100)),
+                        exit = fadeOut(tween(220))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(if (isInPrivate) colors.statusPrivate else colors.brandLime, CircleShape)
+                                .testTag("member_speaking_$memberId"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            GlassWaveformBars(
+                                color = if (isInPrivate && colors.isLight) Color.White else colors.textOnLime,
+                                animated = isSpeaking,
+                                modifier = Modifier.size(14.dp, 12.dp)
+                            )
+                        }
                     }
                 }
             }

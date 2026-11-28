@@ -78,6 +78,16 @@ internal fun List<GroupMember>.allowedRtcUsers(blockedDeviceIds: Set<String>): S
 internal fun List<GroupMember>.speakingDevices(rtcUserIds: Set<String>): Set<String> =
     filter { it.status == GroupMemberStatus.ADMITTED && it.rtcUserId in rtcUserIds }.mapTo(mutableSetOf()) { it.lease.deviceId }
 
+internal fun Set<String>.retainSpeakerSeats(previous: GroupRoomView?, current: GroupRoomView): Set<String> {
+    if (isEmpty() || previous == null) return emptySet()
+    val oldSpeakers = previous.members.filter { it.lease.deviceId in this }.associateBy { it.lease }
+    return current.members.filter { member ->
+        val old = oldSpeakers[member.lease]
+        old != null && member.status == GroupMemberStatus.ADMITTED &&
+            old.rtcUserId == member.rtcUserId && old.channelRevision == member.channelRevision
+    }.mapTo(mutableSetOf()) { it.lease.deviceId }
+}
+
 internal data class GroupPair(val first: String, val second: String) {
     init { require(first < second) }
     companion object {

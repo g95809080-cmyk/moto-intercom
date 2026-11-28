@@ -88,6 +88,7 @@ internal sealed interface GroupHybridInternalEvent {
     data class LocalChannelClosed(val epoch: Long, val channel: UUID) : GroupHybridInternalEvent
     data class LocalControlFailed(val epoch: Long, val attempt: UUID) : GroupHybridInternalEvent
     data class LocalAudioAvailable(val epoch: Long, val available: Boolean) : GroupHybridInternalEvent
+    data class LocalActiveSpeakers(val epoch: Long, val deviceIds: Set<String>) : GroupHybridInternalEvent
     data class LocalVoiceEvidence(val epoch: Long, val evidence: GroupVoiceEvidence) : GroupHybridInternalEvent
     data class LocalOutgoing(val epoch: Long, val lease: GroupMediaLease, val message: GroupMessage) : GroupHybridInternalEvent
     data class LocalMediaFailed(val epoch: Long, val lease: GroupMediaLease) : GroupHybridInternalEvent
@@ -705,6 +706,7 @@ internal class GroupHybridSessionOrchestrator(
                 errorMessage = "本地控制通道建立失败，正在整组切至云端兜底"
             )
             is GroupHybridInternalEvent.LocalAudioAvailable -> handleLocalAudioAvailable(event)
+            is GroupHybridInternalEvent.LocalActiveSpeakers -> handleLocalActiveSpeakers(event)
             is GroupHybridInternalEvent.LocalVoiceEvidence -> handleLocalVoiceEvidence(event)
             is GroupHybridInternalEvent.LocalOutgoing -> handleLocalOutgoing(event)
             is GroupHybridInternalEvent.LocalMediaFailed -> handleLocalMediaFailed(event)
@@ -723,6 +725,7 @@ internal class GroupHybridSessionOrchestrator(
             is GroupSessionEvent.Mute -> {
                 val intent = participation.token ?: return
                 participation = participation.muteSelf(intent, event.value)
+                if (event.value) activeSpeakerIds = activeSpeakerIds - endpoint.deviceId
                 if (mediaPhase == HybridMediaPhase.CLOUD_ACTIVE) {
                     output += GroupHybridEffect.SetRtcMuted(event.value)
                 } else if (mediaPhase == HybridMediaPhase.LOCAL_ACTIVE) {
@@ -732,6 +735,7 @@ internal class GroupHybridSessionOrchestrator(
             is GroupSessionEvent.Block -> {
                 val intent = participation.token ?: return
                 participation = participation.block(intent, event.peerId, event.value)
+                if (event.value) activeSpeakerIds = activeSpeakerIds - event.peerId
                 if (mediaPhase == HybridMediaPhase.LOCAL_ACTIVE) {
                     output += GroupHybridEffect.SetLocalBlocked(event.peerId, event.value)
                 }
@@ -956,6 +960,7 @@ internal class GroupHybridSessionOrchestrator(
             return
         }
         local = selfMember.lease
+        activeSpeakerIds = filterActiveSpeakersForCurrentChannel(activeSpeakerIds.retainSpeakerSeats(previous?.view, payload.view))
         val transport = payload.hybridTransport
         if (lastTransport != null && (lastTransport != transport.active || lastTransportEpoch != transport.epoch)) {
             diagnostics.hybridTransportSwitch(
@@ -1084,6 +1089,7 @@ internal class GroupHybridSessionOrchestrator(
         val epoch = activeLocalEpoch ?: return
         diagnostics.hybridMediaBarrier(roomId.orEmpty(), "local_draining", epoch)
         mediaPhase = HybridMediaPhase.DRAINING_LOCAL
+        activeSpeakerIds = emptySet()
         drainingLocalEpoch = epoch
         activeLocalEpoch = null
         localAttempt = null
@@ -1401,7 +1407,11 @@ internal class GroupHybridSessionOrchestrator(
                 if (event.accepted) recordRtcToken(event.token) else retryRtcTokenRefresh()
             }
             GroupRtcEvent.TokenWillExpire -> requestRtcTokenRefresh()
-            is GroupRtcEvent.ActiveSpeakers -> activeSpeakerIds = currentPayload?.view?.members.orEmpty().speakingDevices(event.userIds)
+            is GroupRtcEvent.ActiveSpeakers -> {
+                if (!rtcJoined) return
+                val mapped = currentPayload?.view?.members.orEmpty().speakingDevices(event.userIds)
+                activeSpeakerIds = filterActiveSpeakersForCurrentChannel(mapped)
+            }
             is GroupRtcEvent.JoinFailed -> {
                 if (event.code == -1000) {
                     rtcToken = null
@@ -1828,6 +1838,7 @@ internal class GroupHybridSessionOrchestrator(
     private fun handleLocalAudioAvailable(event: GroupHybridInternalEvent.LocalAudioAvailable) {
         if (mediaPhase != HybridMediaPhase.LOCAL_ACTIVE || event.epoch != activeLocalEpoch) return
         localSelfAudioAvailable = event.available
+        if (!event.available) activeSpeakerIds = emptySet()
         if (isCurrentLocalHost()) {
             hostLocalAudio[endpoint.deviceId] = event.available
             if (!event.available) {
@@ -1841,6 +1852,35 @@ internal class GroupHybridSessionOrchestrator(
             sendLocalSignal(event.epoch, channelId, hostMember.lease, GroupMessage.AudioAvailable(event.available))
         }
         reportAudioAvailability(event.available)
+    }
+
+    private fun handleLocalActiveSpeakers(event: GroupHybridInternalEvent.LocalActiveSpeakers) {
+        if (phase != GroupPhase.IN_ROOM || mediaPhase != HybridMediaPhase.LOCAL_ACTIVE || event.epoch != activeLocalEpoch) return
+        activeSpeakerIds = if (localSelfAudioAvailable) {
+            filterActiveSpeakersForCurrentChannel(event.deviceIds)
+        } else {
+            emptySet()
+        }
+    }
+
+    private fun filterActiveSpeakersForCurrentChannel(candidateIds: Set<String>): Set<String> {
+        if (phase != GroupPhase.IN_ROOM || candidateIds.isEmpty()) return emptySet()
+        val view = currentPayload?.view ?: return emptySet()
+        val self = local ?: return emptySet()
+        val selfMember = view.members.singleOrNull {
+            it.lease == self && it.status == GroupMemberStatus.ADMITTED
+        } ?: return emptySet()
+        return buildSet {
+            view.members.forEach { member ->
+                val id = member.lease.deviceId
+                if (id !in candidateIds || member.status != GroupMemberStatus.ADMITTED || member.channel != selfMember.channel) return@forEach
+                if (id == endpoint.deviceId) {
+                    if (!participation.selfMuted) add(id)
+                } else if (!participation.isBlocked(id)) {
+                    add(id)
+                }
+            }
+        }
     }
 
     private fun handleLocalVoiceEvidence(event: GroupHybridInternalEvent.LocalVoiceEvidence) {
@@ -2420,6 +2460,7 @@ internal class GroupHybridSessionOrchestrator(
             if (desired[peerId] != activeLease || openedLocalChannelRevs[peerId] != desiredRevs[peerId]) {
                 openedLocalLeases.remove(peerId)
                 openedLocalChannelRevs.remove(peerId)
+                activeSpeakerIds = activeSpeakerIds - peerId
                 output += GroupHybridEffect.CloseLocalMedia(epoch, activeLease)
             }
         }

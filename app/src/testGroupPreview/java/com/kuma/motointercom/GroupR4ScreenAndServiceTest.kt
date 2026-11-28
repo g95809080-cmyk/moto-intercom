@@ -3,6 +3,7 @@ package com.kuma.motointercom
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.kuma.motointercom.group.*
@@ -122,6 +123,57 @@ class GroupR4ScreenAndServiceTest {
     }
 
     @Test
+    fun foldedMemberListShowsWhenAHiddenMemberIsSpeaking() {
+        val members = (1..13).map { index ->
+            GroupMember(
+                GroupMemberLease("dev-$index", "run-$index", index.toLong(), 1),
+                role = if (index == 1) GroupRole.OWNER else GroupRole.MEMBER
+            )
+        }
+        val view = GroupCloudRoomView(
+            key = GroupRoomKey("room-1", "epoch-1"),
+            revision = 2,
+            ownerId = "dev-1",
+            ended = false,
+            members = members
+        )
+        val snap = GroupSessionSnapshot(
+            phase = GroupPhase.IN_ROOM,
+            operation = UUID.randomUUID(),
+            networkAttempt = null,
+            view = view,
+            local = members.first().lease,
+            participation = GroupParticipation().begin(view.key),
+            code = null,
+            host = true,
+            message = "",
+            matches = emptyList(),
+            names = members.mapIndexed { index, member -> member.lease.deviceId to "队友 %02d".format(index + 1) }.toMap(),
+            removed = emptySet(),
+            mode = GroupMode.NETWORK,
+            networkMediaState = GroupNetworkMediaState.JOINED,
+            activeSpeakerIds = setOf("dev-13")
+        )
+        compose.setContent {
+            GroupScreen(
+                state = GroupServiceState(snapshot = snap, busy = true),
+                onStart = {},
+                onAction = {},
+                onRoute = {},
+                onVox = {},
+                onBack = {},
+                onSettings = {},
+                onCopy = {}
+            )
+        }
+        val badge = compose.onNodeWithTag("member_speaking_dev-13", useUnmergedTree = true)
+        badge.assertDoesNotExist()
+        compose.onNodeWithTag("toggle_all_members").assertTextContains("1 人发言", substring = true)
+            .performScrollTo().performClick()
+        badge.performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun networkRoomShowsPendingApprovalAndOwnerTransferOrDisbandDialogWithoutRiderControls() {
         val actions = mutableListOf<GroupSessionEvent>()
         val owner = GroupMember(GroupMemberLease("dev-1", "run-1", 1, 1), role = GroupRole.OWNER)
@@ -133,13 +185,16 @@ class GroupR4ScreenAndServiceTest {
             ended = false,
             members = listOf(owner, peer)
         )
-        val snap = GroupSessionSnapshot(
+        val speakers = mutableStateOf(setOf("dev-1", "dev-2"))
+        val operation = UUID.randomUUID()
+        val participation = GroupParticipation().begin(view.key)
+        fun snapshot(activeSpeakers: Set<String>) = GroupSessionSnapshot(
             phase = GroupPhase.IN_ROOM,
-            operation = UUID.randomUUID(),
+            operation = operation,
             networkAttempt = null,
             view = view,
             local = owner.lease,
-            participation = GroupParticipation().begin(view.key),
+            participation = participation,
             code = null,
             host = true,
             message = "网络房间已创建",
@@ -151,10 +206,11 @@ class GroupR4ScreenAndServiceTest {
             requireApproval = true,
             pendingJoinRequests = listOf(GroupJoinRequest("req-3", "dev-3", "三号车", 9_999_999_999L)),
             networkMediaState = GroupNetworkMediaState.JOINED,
-            activeSpeakerIds = setOf("dev-2")
+            activeSpeakerIds = activeSpeakers
         )
         compose.setContent {
             MotoComTheme {
+                val snap = snapshot(speakers.value)
                 GroupScreen(
                     state = GroupServiceState(snapshot = snap, message = snap.message, busy = true),
                     onStart = {},
@@ -172,7 +228,12 @@ class GroupR4ScreenAndServiceTest {
         compose.onNodeWithTag("private_call_dev-2").assertDoesNotExist()
         compose.onNodeWithTag("network_invite_code").assertTextContains("123456", substring = true)
         compose.onNodeWithText("成员列表（2/50）").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("正在发言：二号车").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("member_speaking_dev-1", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("member_speaking_dev-2", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("频道：公共频道 · 正在发言").assertCountEquals(2)
+        compose.runOnIdle { speakers.value = emptySet() }
+        compose.onNodeWithTag("member_speaking_dev-1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("member_speaking_dev-2", useUnmergedTree = true).assertDoesNotExist()
         compose.onAllNodesWithText("频道：公共频道 · RTC 在线").assertCountEquals(1)
         compose.onAllNodesWithText("频道：公共频道 · 已加入").assertCountEquals(1)
 

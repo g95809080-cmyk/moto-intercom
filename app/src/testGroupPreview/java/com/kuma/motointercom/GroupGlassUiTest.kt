@@ -1497,8 +1497,7 @@ class GroupGlassUiTest {
             .fetchSemanticsNode().boundsInRoot.right / density
         assertTrue("Peer action row must fit inside 320dp viewport (muteRightDp=$muteRightDp)", muteRightDp <= 320f)
 
-        // Verify no duplicate network_active_speakers tag in Hybrid CLOUD mode
-        compose.onNodeWithTag("network_active_speakers").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("member_speaking_$peerId", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test

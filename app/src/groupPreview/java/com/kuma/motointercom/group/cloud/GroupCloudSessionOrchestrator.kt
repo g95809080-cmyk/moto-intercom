@@ -375,7 +375,8 @@ internal class GroupCloudSessionOrchestrator(
                     }
                     is GroupRtcEvent.ActiveSpeakers -> {
                         if (!rtcJoined) return
-                        activeSpeakerIds = currentPayload?.view?.members.orEmpty().speakingDevices(rtcEvent.userIds)
+                        val mapped = currentPayload?.view?.members.orEmpty().speakingDevices(rtcEvent.userIds)
+                        activeSpeakerIds = filterCloudSpeakers(mapped)
                     }
                     is GroupRtcEvent.Error -> {
                         if (rtcJoining || rtcJoined) message = rtcEvent.message
@@ -429,12 +430,14 @@ internal class GroupCloudSessionOrchestrator(
             is GroupSessionEvent.Mute -> {
                 val token = participation.token ?: return
                 participation = participation.muteSelf(token, event.value)
+                if (event.value) activeSpeakerIds = activeSpeakerIds - endpoint.deviceId
                 if (rtcJoining || rtcJoined) output += GroupCloudEffect.SetRtcMuted(event.value)
             }
             is GroupSessionEvent.Block -> {
                 val token = participation.token ?: return
                 if (event.peerId == endpoint.deviceId) return
                 participation = participation.block(token, event.peerId, event.value)
+                if (event.value) activeSpeakerIds = activeSpeakerIds - event.peerId
             }
             is GroupSessionEvent.AudioAvailable -> {
                 if (phase != GroupPhase.IN_ROOM || audioAvailable == event.available) return
@@ -623,7 +626,8 @@ internal class GroupCloudSessionOrchestrator(
     private fun applySnapshot(payload: GroupCloudSnapshotPayload) {
         val expected = roomKey ?: return
         if (payload.view.key != expected) return
-        val previousRevision = currentPayload?.view?.revision ?: 0L
+        val previousView = currentPayload?.view
+        val previousRevision = previousView?.revision ?: 0L
         if (payload.view.revision < previousRevision) return
         if (payload.view.ended) {
             val reason = mapTerminalReason(payload.endedReason ?: "OWNER_ENDED")
@@ -648,9 +652,20 @@ internal class GroupCloudSessionOrchestrator(
         }
         currentPayload = payload
         local = selfMember.lease
-        activeSpeakerIds = activeSpeakerIds.intersect(payload.view.members.map { it.lease.deviceId }.toSet())
+        activeSpeakerIds = filterCloudSpeakers(activeSpeakerIds.retainSpeakerSeats(previousView, payload.view))
         if (selfMember.status == GroupMemberStatus.RESERVED) {
             beginRecovery("网络短暂中断，正在 60 秒内恢复席位")
+        }
+    }
+
+    private fun filterCloudSpeakers(candidateIds: Set<String>): Set<String> {
+        if (phase != GroupPhase.IN_ROOM || candidateIds.isEmpty()) return emptySet()
+        val admittedIds = currentPayload?.view?.members.orEmpty()
+            .filter { it.status == GroupMemberStatus.ADMITTED }
+            .mapTo(mutableSetOf()) { it.lease.deviceId }
+        return candidateIds.filterTo(mutableSetOf()) { id ->
+            if (id !in admittedIds) return@filterTo false
+            if (id == endpoint.deviceId) !participation.selfMuted else !participation.isBlocked(id)
         }
     }
 

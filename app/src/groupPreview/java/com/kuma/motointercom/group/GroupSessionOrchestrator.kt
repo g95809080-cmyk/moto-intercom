@@ -125,6 +125,7 @@ internal sealed interface GroupSessionEvent {
     class ControlFailed(val attempt: UUID) : GroupSessionEvent
     class Failed(val operation: UUID, val message: String) : GroupSessionEvent
     class AudioAvailable(val available: Boolean) : GroupSessionEvent
+    data class LocalSpeakersChanged(val deviceIds: Set<String>) : GroupSessionEvent
     class Evidence(val evidence: GroupVoiceEvidence) : GroupSessionEvent
     class Outgoing(val lease: GroupMediaLease, val message: GroupMessage) : GroupSessionEvent
     class MediaFailed(val lease: GroupMediaLease) : GroupSessionEvent
@@ -206,6 +207,7 @@ internal class GroupSessionOrchestrator(
     private var publication = 0L
     private var networkReady = false
     private var audioAvailable = false
+    private var activeSpeakerIds: Set<String> = emptySet()
     private var nextRetry = 0L
     private var recoveryDeadline: Long? = null
     private var recoveryStartedAtMs: Long? = null
@@ -300,7 +302,7 @@ internal class GroupSessionOrchestrator(
     }
     private fun snapshot() = GroupSessionSnapshot(phase, operation, networkAttempt, hostRoom ?: roster, local,
         participation, code, hostRoom != null, message, matches.toList(), names.toMap(), hostRoom?.removedDeviceIds.orEmpty(),
-        pendingSwitch != null, pendingSwitch?.target, terminalReason)
+        pendingSwitch != null, pendingSwitch?.target, terminalReason, activeSpeakerIds = activeSpeakerIds)
     private fun observeVoiceReady(currentSnapshot: GroupSessionSnapshot) {
         val view = currentSnapshot.view
         if (view != null && currentSnapshot.voiceReady) {
@@ -394,11 +396,17 @@ internal class GroupSessionOrchestrator(
             }
             is GroupSessionEvent.AudioAvailable -> if (audioAvailable != event.available) {
                 audioAvailable = event.available
-                if (!event.available) evidenceSent.clear()
+                if (!event.available) {
+                    evidenceSent.clear()
+                    activeSpeakerIds = emptySet()
+                }
                 local?.let { lease ->
                     if (hostRoom != null) { reduce(GroupEvent.AudioAvailability(lease, event.available)); publishRoom() }
                     else sendToHost(GroupMessage.AudioAvailable(event.available))
                 }
+            }
+            is GroupSessionEvent.LocalSpeakersChanged -> {
+                activeSpeakerIds = filterLocalActiveSpeakers(event.deviceIds)
             }
             is GroupSessionEvent.Evidence -> {
                 val evidence = event.evidence
@@ -413,9 +421,11 @@ internal class GroupSessionOrchestrator(
             is GroupSessionEvent.MediaFailed -> if (current(event.lease)) restartAt.getOrPut(event.lease.link) { nowMs() + 3_000 }
             is GroupSessionEvent.Mute -> participation.token?.let {
                 participation = participation.muteSelf(it, event.value); output += GroupSessionEffect.Mute(event.value)
+                if (event.value) activeSpeakerIds = activeSpeakerIds - endpoint.deviceId
             }
             is GroupSessionEvent.Block -> participation.token?.let {
                 participation = participation.block(it, event.peerId, event.value); output += GroupSessionEffect.Block(event.peerId, event.value)
+                if (event.value) activeSpeakerIds = activeSpeakerIds - event.peerId
             }
             is GroupSessionEvent.Remove -> if (hostRoom != null && event.peerId != endpoint.deviceId) {
                 val before = hostRoom!!
@@ -953,7 +963,7 @@ internal class GroupSessionOrchestrator(
         beginRecovery()
         clientChannel?.let { output += GroupSessionEffect.CloseChannel(it) }
         clientChannel = null; clientIngress = null; controlAttempt = null; local = null
-        roster = null; pendingSwitch = null; evidenceSent.clear(); restartAt.clear()
+        roster = null; pendingSwitch = null; evidenceSent.clear(); restartAt.clear(); activeSpeakerIds = emptySet()
         nextRetry = nowMs() + 3_000
         phase = GroupPhase.RECONNECTING; message = reason
         diagnostics.recovery(selected?.descriptor?.room, "member", "started")
@@ -1063,7 +1073,14 @@ internal class GroupSessionOrchestrator(
             }
             .mapNotNull { peer -> view.links.singleOrNull { it.lease.pair == GroupPair.of(selfMember.lease.deviceId, peer.lease.deviceId) }
                 ?.let { GroupMediaLease(token, selfMember.lease, peer.lease, it.lease) } }.associateBy { it.peer.deviceId } else emptyMap()
-        media.values.toList().filter { desired[it.peer.deviceId] != it }.forEach { output += GroupSessionEffect.CloseMedia(it); media.remove(it.peer.deviceId) }
+        media.values.toList().filter { desired[it.peer.deviceId] != it }.forEach {
+            output += GroupSessionEffect.CloseMedia(it)
+            media.remove(it.peer.deviceId)
+            activeSpeakerIds = activeSpeakerIds - it.peer.deviceId
+        }
+        if (selfMember?.channelRevision != snapshot.localMember?.channelRevision) {
+            activeSpeakerIds = activeSpeakerIds - endpoint.deviceId
+        }
         evidenceSent.retainAll(desired.values.map { it.link }.toSet())
         val validRestartLinks = if (hostRoom != null) {
             view?.links?.map { it.lease }?.toSet().orEmpty()
@@ -1076,6 +1093,26 @@ internal class GroupSessionOrchestrator(
                 media[it.peer.deviceId] = it
                 output += GroupSessionEffect.OpenMedia(it, it.local.deviceId < it.peer.deviceId)
                 if (participation.isBlocked(it.peer.deviceId)) output += GroupSessionEffect.Block(it.peer.deviceId, true)
+            }
+        }
+        activeSpeakerIds = filterLocalActiveSpeakers(activeSpeakerIds)
+    }
+    private fun filterLocalActiveSpeakers(candidateIds: Set<String>): Set<String> {
+        if (phase != GroupPhase.IN_ROOM || !audioAvailable || candidateIds.isEmpty()) return emptySet()
+        val view = hostRoom ?: roster ?: return emptySet()
+        val self = local ?: return emptySet()
+        val selfMember = view.members.singleOrNull {
+            it.lease == self && it.status == GroupMemberStatus.ADMITTED
+        } ?: return emptySet()
+        return buildSet {
+            view.members.forEach { member ->
+                val id = member.lease.deviceId
+                if (id !in candidateIds || member.status != GroupMemberStatus.ADMITTED || member.channel != selfMember.channel) return@forEach
+                if (id == endpoint.deviceId) {
+                    if (!participation.selfMuted) add(id)
+                } else if (!participation.isBlocked(id)) {
+                    add(id)
+                }
             }
         }
     }
@@ -1115,6 +1152,7 @@ internal class GroupSessionOrchestrator(
         hostRoom = null; roster = null; local = null; code = null; selected = null; matches = emptyList()
         pending.clear(); channels.clear(); clientChannel = null; clientIngress = null; names.clear()
         networkReady = false; audioAvailable = false; publication = 0; evidenceSent.clear(); restartAt.clear()
+        activeSpeakerIds = emptySet()
         recoveryDeadline = null; recoveryStartedAtMs = null; pendingSwitch = null; lastVoiceReadyChannel = null
         terminalReason = terminal
         message = reason
