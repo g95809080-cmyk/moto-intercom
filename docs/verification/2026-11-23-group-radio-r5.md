@@ -1,10 +1,147 @@
 # 群组电台 R5（双模版 `HYBRID`）验证记录与预览包
 
+## 当前身份（2026-12-26 整理）
+
+- 当前预览身份：`com.kuma.motointercom.group.preview` / `2.3.0-r5.preview.11` / `versionCode = 17` / Source `03b5fcfea465c3e49c4a63c4735dd26509d89001`（取自 `version.properties` 的 `groupPreviewVersion`、`groupPreviewVersionCode`、`groupPreviewCommit`，本次整理未改动）。
+- 主线身份（未改动）：`com.kuma.motointercom` / `1.2.3+f587472` / `versionCode = 7`。
+- 当前 `main`：`be2ed15`，相对 `ce3c19e` 仅多出证据文档提交（`37dd725`、`63f268b` 采集，`463eaa7`、`be2ed15` 合并；`git diff ce3c19e..be2ed15` 仅涉及 `docs/verification/evidence/2026-11-23-group-radio-r5/`），代码与 `version.properties` 未变。
+- 证据采集日期：**2026-12-26**；证据采集基线：**`ce3c19e937a0fae26eac51d593cfd1880b838979`**。实跑证据均在 `ce3c19e` 采集，**不是在 `be2ed15` 上跑测**。
+- 阅读边界：「当前基线复验」「可复现验证命令矩阵」「证据索引」描述 2026-12-26 在 `ce3c19e` 的实跑；带「历史记录」标注的章节为 2026-11-23 至 2026-11-29 的既有记录，仓库内没有对应原始日志可复现，不能当作当前基线复验结果。
+- 本次复验未执行正式签名打包（未运行 `assembleGroupPreviewRelease` 等正式分发任务），未运行 `connected*AndroidTest`、模拟器或真机测试；物理设备门禁仍全部为 **NOT RUN**，详见文末。
+
+## 版本时间线（preview.1–preview.11）
+
+| 版本 | versionCode | Source | 日期 | 对应记录（本文件章节） | 确认依据 |
+| --- | ---: | --- | --- | --- | --- |
+| `2.3.0-r5.preview.1` | 6 | 未记录，未复验 | 2026-11-23 | APK 与包体审计；真机安装与云服务器 R5 控制面部署（2026-11-23） | 历史记录（badging 与安装记录）；无仓库内原始日志复现 |
+| `2.3.0-r5.preview.2` | 7 | 未记录，未复验 | 2026-11-23 | 增量变更：云端邀请码改为随机 6 位数字（`2.3.0-r5.preview.2`） | 历史记录；无仓库内原始日志复现 |
+| `2.3.0-r5.preview.3` | 8 | 未记录，未复验 | 2026-11-23 | 增量升级：本地优先自救 + 路线 A 免弹窗静默直连 + 50 米两阶段预连回切（`2.3.0-r5.preview.3`） | 历史记录；无仓库内原始日志复现 |
+| `2.3.0-r5.preview.4` | 9 | 未记录，未复验 | 2026-11-23 | R5 审查修复（`2.3.0-r5.preview.4`，versionCode 9） | 历史记录；无仓库内原始日志复现 |
+| `2.3.0-r5.preview.5` | 10 | 未记录，未复验 | 2026-11-25 | 11 月 25 日 preview.5 席位身份上线 | 历史记录；无仓库内原始日志复现 |
+| `2.3.0-r5.preview.6` | 12 | `0df6c1fa80b42a96cdfa7d2e2a7ea27732fc8fce` | 2026-11-25 | 11 月 25 日 preview.6 审查加固、版本归口与上线（versionCode 12） | `version.properties`（提交 `0df6c1f`、`bf91e90`） |
+| `2.3.0-r5.preview.7` | 13 | `f9bc538fcf08ea647728d708d3f2c50db2092b34` | 2026-11-26 | 11 月 26 日 preview.7 内置云端地址与发布变体；11 月 26 日 preview.7 正式分发签名切换与重打包 | `version.properties`（提交 `91004bc`、`a8019c6`）；初版 debug 签名包已作废，正式签名包同身份重打包 |
+| `2.3.0-r5.preview.8` | 14 | `f144b6e593d4366027ae030e3e1fadc2273c6fdc` | 2026-11-27 | 11 月 26 日控制面吊销修复线上同步与 R5 Liquid Glass UI 落地（preview.8 小节） | `version.properties`（提交 `32826fd`） |
+| `2.3.0-r5.preview.9` | 15 | `150b3e28c3a73fd4cb021ed279c693bc44ff3061` | 2026-11-27 | 11 月 26 日控制面吊销修复线上同步与 R5 Liquid Glass UI 落地（preview.9 小节） | `version.properties`（提交 `cd907cc`） |
+| `2.3.0-r5.preview.10` | 16 | `540821a33dca3d451356227d31775d80f39c78bd` | 2026-11-27 | 11 月 26 日控制面吊销修复线上同步与 R5 Liquid Glass UI 落地（preview.10 小节） | `version.properties`（提交 `01c17c1`、`77b3edc`） |
+| `2.3.0-r5.preview.11` | 17 | `03b5fcfea465c3e49c4a63c4735dd26509d89001` | 2026-11-29 | 11 月 26 日控制面吊销修复线上同步与 R5 Liquid Glass UI 落地（preview.11 小节） | `version.properties`（提交 `3f3096e`，当前 HEAD 未变）；2026-12-26 在 `ce3c19e` 复验本地 debug 构建身份 `2.3.0-r5.preview.11+03b5fcf` / `versionCode = 17` |
+
+说明：`preview.1`–`preview.5` 的 `versionCode` 来自本文件历史记录，仓库内没有对应 `version.properties` 提交或原始 badging 日志，Source 均**未复验**；`preview.6`–`preview.11` 的版本、`versionCode` 与 Source 可从仓库内 `version.properties` 历史提交追溯。
+
+## 当前基线复验（2026-12-26，证据采集基线 `ce3c19e`）
+
+采集窗口：2026-12-26 17:00:34–17:13:59（Android，Asia/Shanghai）；2026-12-26 17:01:00–17:01:19（Node，Asia/Shanghai）。R5-VERIFY-01 / 02 两个独立 Worktree 的 `git rev-parse HEAD` 均为 `ce3c19e937a0fae26eac51d593cfd1880b838979`。环境：Windows 10 amd64、JDK `17.0.21.0.2`（Microsoft build）、Gradle Wrapper `9.5.0`、Kotlin `2.3.20`、Android SDK Build-tools `37.0.0`（`aapt2` `2.20-15087165`）、Node `v22.23.2`、npm `10.9.8`。原始日志未修改，见[证据索引](#证据索引)。
+
+### Android（群组预览 + 主线回归 + APK 基础核验）
+
+| 检查项 | 结果 | 原始日志 |
+| --- | --- | --- |
+| 群组预览单测 | **305/305 通过**：`testGroupPreviewUnitTest` 304（45 套件）+ `testGroupPreviewReleaseUnitTest` 1（release 策略单测，1 套件）；0 失败、0 错误、0 跳过 | [test-lint-statistics.log](evidence/2026-11-23-group-radio-r5/android/test-lint-statistics.log)、[group-preview-full.log](evidence/2026-11-23-group-radio-r5/android/group-preview-full.log) |
+| 主线单测 | **881/881 通过**（`testDebugUnitTest`，105 套件）；0 失败、0 错误、0 跳过 | [test-lint-statistics.log](evidence/2026-11-23-group-radio-r5/android/test-lint-statistics.log)、[mainline-regression.log](evidence/2026-11-23-group-radio-r5/android/mainline-regression.log) |
+| 单元测试合计 | **1186 项通过**（151 套件），0 失败、0 错误、**0 跳过** | [test-lint-statistics.log](evidence/2026-11-23-group-radio-r5/android/test-lint-statistics.log) |
+| Lint | **0 error / 284 warning**（`lintGroupPreview` 98、`lintGroupPreviewRelease` 98、`lintDebug` 88；info 0） | [test-lint-statistics.log](evidence/2026-11-23-group-radio-r5/android/test-lint-statistics.log) |
+| 群组预览 debug APK | `app/build/outputs/apk/groupPreview/app-groupPreview.apk`；badging：`com.kuma.motointercom.group.preview`、`2.3.0-r5.preview.11+03b5fcf`、`versionCode = 17`、`minSdkVersion 23`、`targetSdkVersion 36`、`compileSdkVersion 37`、`application-debuggable`；124,860,853 bytes；SHA-256 `14731b5d01bb1ddb71198815c41632371dd49539cd62acae0b6fa8ce9f9b6b41` | [group-preview-apk-badging.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-badging.log)、[apk-metadata.log](evidence/2026-11-23-group-radio-r5/android/apk-metadata.log) |
+| 群组预览 debug APK 对齐与验签 | `zipalign -c -P 16 4` 退出码 0；`apksigner verify --verbose` 退出码 0：v1 `true`、v2 `true`，v3/v3.1/v3.2/v4 `false`，1 个 signer（本地调试签名，非正式分发签名） | [group-preview-apk-zipalign.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-zipalign.log)、[group-preview-apk-apksigner.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-apksigner.log) |
+| 主线 debug APK | `app/build/outputs/apk/debug/app-debug.apk`；badging：`com.kuma.motointercom`、`1.2.3+f587472`、`versionCode = 7`、`application-debuggable`；58,475,104 bytes；SHA-256 `d03d8bec21b232573105ee439f17444938c6b7837435eb691530e2287cdfebc1`；`zipalign -c -P 16 4` 退出码 0；`apksigner verify --verbose` v1/v2 `true`、v3+ `false`，1 个 signer（本地调试签名） | [mainline-apk-badging.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-badging.log)、[mainline-apk-zipalign.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-zipalign.log)、[mainline-apk-apksigner.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-apksigner.log)、[apk-metadata.log](evidence/2026-11-23-group-radio-r5/android/apk-metadata.log) |
+| 群组预览 AndroidTest APK | `app/build/outputs/apk/androidTest/groupPreview/app-groupPreview-androidTest.apk`，1,311,580 bytes，SHA-256 `2f9be3cf5bec4413a10d33a426ba3938fbe964903d3a4bc984ba1ba810bce028`；仅编译产出，未执行、未做 badging/对齐/签名核验 | [group-preview-androidtest.log](evidence/2026-11-23-group-radio-r5/android/group-preview-androidtest.log)、[apk-metadata.log](evidence/2026-11-23-group-radio-r5/android/apk-metadata.log) |
+| 主线隔离核验 | ZIP 203 个条目：`volc=0`、`bytenn=0`、`ContextCompat=0`；DEX 20112 个定义类：`volc=0`、`bytenn=0`、`android.support.v4.content.ContextCompat=0`（主线另有 7 个 `androidx.core.content.ContextCompat*` 正常基础依赖，不计入）；阳性对照群组预览 APK：ZIP `volc=3`、`bytenn=2`，DEX `volc=31`、`android.support.v4.content.ContextCompat=1` | [mainline-isolation.log](evidence/2026-11-23-group-radio-r5/android/mainline-isolation.log) |
+
+- 两个 APK 均为本地调试构建产物（`debug` / `groupPreview` 变体），为本地调试签名（v1/v2 通过，非正式分发签名）。
+- **未执行正式签名打包**：未运行 `assembleGroupPreviewRelease` / `bundleGroupPreviewRelease`，未读取或复制 keystore、`local.properties`，未读取或泄露密钥/token。
+- **未运行 connected 设备测试**：未运行 `connected*AndroidTest`、模拟器或真机/蓝牙/道路测试；`app-groupPreview-androidTest.apk` 仅完成编译，不声称设备侧通过。
+- 未运行 beta 变体门禁（`testBetaUnitTest` / `lintBeta` / `assembleBeta`），本批派单未要求。
+
+### Node 群组云控制面
+
+- 命令：`cd tools/group-cloud; npm test`（展开为 `node --test server.test.mjs entitlement.test.mjs`；Node `v22.23.2` 满足 `>= 22`）。
+- 结果：退出码 `0`，**60/60 通过**（TAP 顶层编号 `1..58`，含嵌套子测试共 `60`），0 失败、0 取消、0 跳过、0 待办；耗时 `16502.3873 ms`。
+- 仓库未配置独立 lint/typecheck 工具，Node 端门禁为 `npm test`。
+- 日志中两次 `ExperimentalWarning: SQLite is an experimental feature` 为 Node 运行时提示，不影响结果；测试使用隔离临时目录/数据库，未读取或创建 `.local/` 真实配置、生产 DB、密钥，未访问真实公网或真实火山 API。
+- 原始日志：[group-cloud/npm-test.log](evidence/2026-11-23-group-radio-r5/group-cloud/npm-test.log)；摘要：[group-cloud/summary.md](evidence/2026-11-23-group-radio-r5/group-cloud/summary.md)。
+
+## 可复现验证命令矩阵
+
+以下命令均在仓库根目录（Windows PowerShell）执行，与 `CONSTITUTION.md` 第 3 节及 R5-VERIFY-01/02 原始日志一致。Android 命令先执行环境准备（PowerShell 赋值无退出码）：
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot'; $env:Path="$env:JAVA_HOME\bin;$env:Path"
+```
+
+| 范围 | 可复现命令 | 2026-12-26 实跑结果（基线 `ce3c19e`） | 原始日志 |
+| --- | --- | --- | --- |
+| Node 群组云控制面（门禁） | `cd tools/group-cloud; npm test`（`package.json` 展开 `node --test server.test.mjs entitlement.test.mjs`；Node >= 22） | PASS，退出码 0，60/60 通过（顶层 58，含嵌套 60），0 失败/跳过 | [group-cloud/npm-test.log](evidence/2026-11-23-group-radio-r5/group-cloud/npm-test.log) |
+| Android 群组预览全量（含 release 策略单测、Lint、构建） | `.\gradlew.bat --no-daemon :app:testGroupPreviewUnitTest :app:testGroupPreviewReleaseUnitTest :app:lintGroupPreview :app:lintGroupPreviewRelease :app:assembleGroupPreview` | PASS，退出码 0，`BUILD SUCCESSFUL in 4m 41s`；单测 305/305（304+1）；Lint 0 error / 196 warning（98+98）；产出 `app-groupPreview.apk` | [group-preview-full.log](evidence/2026-11-23-group-radio-r5/android/group-preview-full.log) |
+| Android 群组预览 AndroidTest APK 编译 | `.\gradlew.bat --no-daemon -PtestBuildType=groupPreview :app:assembleGroupPreviewAndroidTest` | PASS，退出码 0，`BUILD SUCCESSFUL in 40s`；仅编译 APK，未运行设备测试 | [group-preview-androidtest.log](evidence/2026-11-23-group-radio-r5/android/group-preview-androidtest.log) |
+| Android 主线回归（单测、Lint、构建） | `.\gradlew.bat --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | PASS，退出码 0，`BUILD SUCCESSFUL in 2m 49s`；单测 881/881；Lint 0 error / 88 warning；产出 `app-debug.apk` | [mainline-regression.log](evidence/2026-11-23-group-radio-r5/android/mainline-regression.log) |
+| 群组预览 APK badging | `& 'C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0\aapt2.exe' dump badging 'app/build/outputs/apk/groupPreview/app-groupPreview.apk'` | PASS，退出码 0；`2.3.0-r5.preview.11+03b5fcf` / `versionCode = 17` | [group-preview-apk-badging.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-badging.log) |
+| 群组预览 APK 16 KB 对齐 | `& 'C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0\zipalign.exe' -c -P 16 4 'app/build/outputs/apk/groupPreview/app-groupPreview.apk'` | PASS，退出码 0 | [group-preview-apk-zipalign.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-zipalign.log) |
+| 群组预览 APK 验签 | `& 'C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0\apksigner.bat' verify --verbose 'app/build/outputs/apk/groupPreview/app-groupPreview.apk'` | PASS，退出码 0；v1/v2 `true`，v3+ `false`，1 个 signer（本地调试签名） | [group-preview-apk-apksigner.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-apksigner.log) |
+| 主线 debug APK badging | `& 'C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0\aapt2.exe' dump badging 'app/build/outputs/apk/debug/app-debug.apk'` | PASS，退出码 0；`1.2.3+f587472` / `versionCode = 7` | [mainline-apk-badging.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-badging.log) |
+| 主线 debug APK 16 KB 对齐 | `& 'C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0\zipalign.exe' -c -P 16 4 'app/build/outputs/apk/debug/app-debug.apk'` | PASS，退出码 0 | [mainline-apk-zipalign.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-zipalign.log) |
+| 主线 debug APK 验签 | `& 'C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0\apksigner.bat' verify --verbose 'app/build/outputs/apk/debug/app-debug.apk'` | PASS，退出码 0；v1/v2 `true`，v3+ `false`，1 个 signer（本地调试签名） | [mainline-apk-apksigner.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-apksigner.log) |
+| 主线隔离核验（ZIP + DEX + 阳性对照） | 见下方 PowerShell 脚本（JDK 17 `jar.exe` + SDK `apkanalyzer.bat`） | PASS，退出码 0；主线 ZIP/DEX 中 `volc=0`、`bytenn=0`、`ContextCompat=0`；阳性对照见复验结果 | [mainline-isolation.log](evidence/2026-11-23-group-radio-r5/android/mainline-isolation.log) |
+
+主线隔离核验脚本（与 `mainline-isolation.log` 一致；阳性对照把 APK 路径换成 `app/build/outputs/apk/groupPreview/app-groupPreview.apk`）：
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot'; $env:Path="$env:JAVA_HOME\bin;$env:Path"
+$apk = 'app/build/outputs/apk/debug/app-debug.apk'
+$zip = & "$env:JAVA_HOME\bin\jar.exe" tf $apk
+@($zip).Count
+@($zip | Select-String -Pattern 'volc' -CaseSensitive:$false).Count
+@($zip | Select-String -Pattern 'bytenn' -CaseSensitive:$false).Count
+@($zip | Select-String -Pattern 'ContextCompat' -CaseSensitive:$false).Count
+$dex = & 'C:\Users\Administrator\AppData\Local\Android\Sdk\cmdline-tools\latest\bin\apkanalyzer.bat' dex packages --defined-only $apk
+$classes = @($dex | Where-Object { $_ -match '^C ' })
+@($classes).Count
+@($classes | Select-String -Pattern 'volc' -CaseSensitive:$false).Count
+@($classes | Select-String -Pattern 'bytenn' -CaseSensitive:$false).Count
+@($classes | Select-String -Pattern 'android\.support\.v4\.content\.ContextCompat' -CaseSensitive:$true).Count
+```
+
+- 主线全量门禁说明：`CONSTITUTION.md` 规定的主线全量命令为 `.\gradlew.bat --no-daemon testDebugUnitTest testBetaUnitTest lintDebug lintBeta assembleDebug assembleDebugAndroidTest assembleBeta`；本批 R5-VERIFY-01 按派单只执行 `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug`，未执行 beta 变体与 `assembleDebugAndroidTest`。
+- 未执行项：正式签名打包（`assembleGroupPreviewRelease` / `bundleGroupPreviewRelease`）与 `connected*AndroidTest`（模拟器/真机）均未运行；Node 无独立 lint/typecheck 配置，门禁为 `npm test`。
+
+## 证据索引
+
+R5-VERIFY-01/02 的原始日志均位于 `docs/verification/evidence/2026-11-23-group-radio-r5/`，本次整理未修改任何原始日志；证据采集日期 2026-12-26，采集基线 `ce3c19e`。目录总览见 [README.md](evidence/2026-11-23-group-radio-r5/README.md)。
+
+### 摘要
+
+- [android/summary.md](evidence/2026-11-23-group-radio-r5/android/summary.md) — R5-VERIFY-01 Android 群组预览与主线回归验证摘要（PASS；1186 项单测通过，Lint 0 error / 284 warning）。
+- [group-cloud/summary.md](evidence/2026-11-23-group-radio-r5/group-cloud/summary.md) — R5-VERIFY-02 Node 群组云控制面验证摘要（PASS；`npm test` 60/60 通过）。
+- [README.md](evidence/2026-11-23-group-radio-r5/README.md) — 证据目录索引与结果速览。
+
+### Android 关键日志
+
+| 日志 | 内容 |
+| --- | --- |
+| [environment.log](evidence/2026-11-23-group-radio-r5/android/environment.log) | Worktree、分支、HEAD（`ce3c19e`）、OS、JDK/Gradle/aapt2 版本与环境准备。 |
+| [apk-metadata.log](evidence/2026-11-23-group-radio-r5/android/apk-metadata.log) | 三个 APK 的路径、字节数与 SHA-256。 |
+| [group-preview-full.log](evidence/2026-11-23-group-radio-r5/android/group-preview-full.log) | 群组预览全量 Gradle 命令完整日志（退出码 0，`BUILD SUCCESSFUL in 4m 41s`）。 |
+| [group-preview-androidtest.log](evidence/2026-11-23-group-radio-r5/android/group-preview-androidtest.log) | AndroidTest APK 编译完整日志（退出码 0，`BUILD SUCCESSFUL in 40s`）。 |
+| [mainline-regression.log](evidence/2026-11-23-group-radio-r5/android/mainline-regression.log) | 主线回归 Gradle 命令完整日志（退出码 0，`BUILD SUCCESSFUL in 2m 49s`）。 |
+| [test-lint-statistics.log](evidence/2026-11-23-group-radio-r5/android/test-lint-statistics.log) | JUnit XML 与 Lint XML 聚合统计（305 + 881 = 1186 项通过；Lint 98 + 98 + 88 = 284 warning）。 |
+| [group-preview-apk-badging.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-badging.log) | 群组预览 APK badging（`2.3.0-r5.preview.11+03b5fcf` / code 17）。 |
+| [group-preview-apk-zipalign.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-zipalign.log) | 群组预览 APK `zipalign -c -P 16 4`（退出码 0）。 |
+| [group-preview-apk-apksigner.log](evidence/2026-11-23-group-radio-r5/android/group-preview-apk-apksigner.log) | 群组预览 APK `apksigner verify --verbose`（v1/v2 通过，1 signer）。 |
+| [mainline-apk-badging.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-badging.log) | 主线 debug APK badging（`1.2.3+f587472` / code 7）。 |
+| [mainline-apk-zipalign.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-zipalign.log) | 主线 debug APK `zipalign -c -P 16 4`（退出码 0）。 |
+| [mainline-apk-apksigner.log](evidence/2026-11-23-group-radio-r5/android/mainline-apk-apksigner.log) | 主线 debug APK `apksigner verify --verbose`（v1/v2 通过，1 signer）。 |
+| [mainline-isolation.log](evidence/2026-11-23-group-radio-r5/android/mainline-isolation.log) | 主线隔离核验与群组预览阳性对照（`MAINLINE_ISOLATION_RESULT: PASS`）。 |
+
+### Node 关键日志
+
+- [group-cloud/npm-test.log](evidence/2026-11-23-group-radio-r5/group-cloud/npm-test.log) — `cd tools/group-cloud; npm test` 完整 stdout/stderr、环境、起止时间与退出码（`ExitCode: 0`，`# tests 60`、`# pass 60`、`# fail 0`、`# skipped 0`）。
+
+---
+
+> **历史记录（2026-11-23 起，无仓库内原始日志复现）**：以下为 2026-11-23 首次记录及后续至 preview.11 的历史记录原文，保留当时事实，均无仓库内原始日志复现，不代表 2026-12-26 在 `ce3c19e` 的复验结果。首次记录信息：
+
 日期：2026-11-23  
 基线提交：`7041d3c461fe6e4530d94e3cc7d30c72f48c85c6`（`main` 未提交工作树）  
 预览包标识：`com.kuma.motointercom.group.preview` / `2.3.0-r5.preview.2`（`versionCode = 7`，应用名 `摩声群组 R5 预览`；替代已安装旧版 `2.3.0-r5.preview.1` / `versionCode = 6`）
 
-## 结论
+## 结论（历史记录：2026-11-23 首次记录时点，无仓库内原始日志复现）
 
 - R5 双模（`HYBRID`）工程预览与三轮只读架构审查已全部通过：4 人硬上限、云端控制面唯一权威、本地 Wi-Fi Direct 优先、本地失联整组切云（veRTC）、全员邻近恢复整组切回本地、公共/领队/私聊三频道隔离、15→30→60 秒退避（需连续 60 秒本地就绪稳定窗口清零）、双向 fail-closed 媒体静默屏障（零双路音频）以及全路径同步 OpenAPI 权威吊销均已落地并经自动化验证。
 - 自动化门禁全绿：Node 控制面 **21/21**、主线单测 **879/879**、群组预览单测 **221/221**、`:app:lintDebug` 与 `:app:lintGroupPreview` 均 **0 错误、0 警告**；主线 `app-debug.apk`（`volc_matches = 0`）与 R5 预览 `app-groupPreview.apk` 均构建并通过包体、ABI、签名和 16 KB 对齐核验。
@@ -216,6 +353,8 @@ Next gate allowed
   - 小米 13 从 `preview.10` 覆盖升级，设备回读版本身份一致，冷启动 `GroupActivity` 成功。双机真实语音的图标亮灭仍待实测。
 
 ## 仍待完成的物理设备门禁（NOT RUN）
+
+> 当前基线复验（2026-12-26，`ce3c19e`）未执行以下任何物理设备门禁，全部为 **NOT RUN**。历史记录中出现的单机/模拟器观察（如小米 13 单机探针、模拟器演示状态）不等同于下列门禁通过。本次同时未执行正式签名打包（`assembleGroupPreviewRelease`）与 `connected*AndroidTest`。
 
 0. **R5 路线 A（Fast Connection API）双机/多机真机 0 弹窗矩阵**。小米 13 的单机 2.4 GHz 预设 GO 建组与释放在 `preview.3` 和 `preview.4` 均已通过。仍需第二台 Android 10+ 真机验证客户端 `GroupWifiP2pClient` 在亮屏、后台及息屏时静默加入和重连，以及多端并发加入、50 米邻近探测和后台预连后的语音回切。
 1. **R5 四机本地与频道隔离**：至少 4 台真机验证 `HYBRID` 初始 `LOCAL` 模式六对互听，以及公共 / 领队 / 私聊三频道语音隔离与 `riderIncludesFormation` 切换。
