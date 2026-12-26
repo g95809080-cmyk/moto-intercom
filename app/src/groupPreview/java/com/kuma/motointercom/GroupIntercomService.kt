@@ -10,7 +10,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import com.kuma.motointercom.group.*
 import com.kuma.motointercom.group.cloud.*
 import com.kuma.motointercom.group.hybrid.*
@@ -184,9 +187,95 @@ internal object GroupAudioControlStore {
     }
 }
 
+internal class GroupNotificationThrottle(
+    private val minIntervalMs: Long,
+    private val nowMs: () -> Long,
+    private val scheduleFlush: (Long) -> Unit,
+    private val cancelFlush: () -> Unit
+) {
+    private var hasPosted = false
+    private var lastPostedKey: String? = null
+    private var lastPostedAtMs: Long? = null
+    private var pendingKey: String? = null
+    private var pendingDispatch: (() -> Unit)? = null
+    private var flushScheduled = false
+
+    fun recordBaseline(key: String) {
+        cancelPending()
+        hasPosted = true
+        lastPostedKey = key
+        lastPostedAtMs = null
+    }
+
+    fun submit(key: String, immediate: Boolean, dispatch: () -> Unit) {
+        if (hasPosted && key == lastPostedKey) {
+            cancelPending()
+            return
+        }
+        val lastPosted = lastPostedAtMs
+        val remainingMs = if (!hasPosted || lastPosted == null) 0L else
+            (lastPosted + minIntervalMs - nowMs()).coerceIn(0L, minIntervalMs)
+        if (immediate || remainingMs == 0L) {
+            cancelPending()
+            post(key, dispatch)
+            return
+        }
+        pendingKey = key
+        pendingDispatch = dispatch
+        if (!flushScheduled) {
+            flushScheduled = true
+            scheduleFlush(remainingMs)
+        }
+    }
+
+    fun flushPending() {
+        if (!flushScheduled) return
+        flushScheduled = false
+        val key = pendingKey
+        val dispatch = pendingDispatch
+        pendingKey = null
+        pendingDispatch = null
+        if (key == null || dispatch == null) return
+        if (hasPosted && key == lastPostedKey) return
+        post(key, dispatch)
+    }
+
+    fun reset() {
+        cancelPending()
+        hasPosted = false
+        lastPostedKey = null
+        lastPostedAtMs = null
+    }
+
+    private fun post(key: String, dispatch: () -> Unit) {
+        dispatch()
+        hasPosted = true
+        lastPostedKey = key
+        lastPostedAtMs = nowMs()
+    }
+
+    private fun cancelPending() {
+        pendingKey = null
+        pendingDispatch = null
+        if (flushScheduled) {
+            flushScheduled = false
+            cancelFlush()
+        }
+    }
+}
+
 internal open class GroupIntercomService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listeners = mutableSetOf<(GroupServiceState) -> Unit>()
+    private val notificationHandler = Handler(Looper.getMainLooper())
+    private val foregroundNotificationThrottle: GroupNotificationThrottle = GroupNotificationThrottle(
+        minIntervalMs = NOTIFICATION_MIN_INTERVAL_MS,
+        nowMs = SystemClock::uptimeMillis,
+        scheduleFlush = { delayMs ->
+            notificationHandler.postDelayed({ foregroundNotificationThrottle.flushPending() }, delayMs)
+        },
+        cancelFlush = { notificationHandler.removeCallbacksAndMessages(null) }
+    )
     private var runtime: GroupRuntimeHandle? = null
     private var starting: UUID? = null
     private var destroyed = false
@@ -405,7 +494,7 @@ internal open class GroupIntercomService : Service() {
             ACTION_START_GROUP -> {
                 val raw = intent.getStringExtra(EXTRA_GROUP_CODE)
                 if (raw != null && !raw.matches(Regex("[0-9]{6}"))) {
-                    publish(state.copy(message = "请输入六位数字房间码"))
+                    publish(state.copy(message = "请输入六位数字房间码"), immediate = true)
                     if (runtime == null && starting == null) stopSelf(startId)
                     return START_NOT_STICKY
                 }
@@ -418,7 +507,7 @@ internal open class GroupIntercomService : Service() {
                 val normalizedUrl = try {
                     GroupCloudUrlPolicy.normalizeConfiguredUrl(rawUrl)
                 } catch (error: IllegalArgumentException) {
-                    publish(state.copy(message = error.message ?: "云端服务地址无效"))
+                    publish(state.copy(message = error.message ?: "云端服务地址无效"), immediate = true)
                     if (runtime == null && starting == null) stopSelf(startId)
                     return START_NOT_STICKY
                 }
@@ -427,7 +516,7 @@ internal open class GroupIntercomService : Service() {
                     val invite = try {
                         GroupCloudInviteCode(rawInvite)
                     } catch (_: IllegalArgumentException) {
-                        publish(state.copy(message = "请输入有效的 6 位数字邀请码"))
+                        publish(state.copy(message = "请输入有效的 6 位数字邀请码"), immediate = true)
                         if (runtime == null && starting == null) stopSelf(startId)
                         return START_NOT_STICKY
                     }
@@ -451,7 +540,7 @@ internal open class GroupIntercomService : Service() {
         if (destroyed) return
         if (starting != null || runtime != null || GroupRuntimeOwnership.hasOwner() ||
             GroupGoOwnership.process.hasOwner() || LegacyRuntimeOwnership.hasOwner()) {
-            publish(state.copy(message = "正在对讲或释放网络，请稍后重试"))
+            publish(state.copy(message = "正在对讲或释放网络，请稍后重试"), immediate = true)
             return
         }
         if (!networkAvailable()) {
@@ -467,8 +556,7 @@ internal open class GroupIntercomService : Service() {
             vox = GroupAudioControlStore.peek(this).voxEnabled
         )
         try {
-            getSystemService(NotificationManager::class.java).cancel(TERMINAL_NOTIFICATION_ID)
-            startForeground(NOTIFICATION_ID, notification())
+            startForegroundNotification()
         } catch (_: Exception) {
             starting = null
             publish(idleState("无法启动前台对讲，请返回页面重试"))
@@ -521,7 +609,7 @@ internal open class GroupIntercomService : Service() {
                 } catch (error: Exception) {
                     created.close()
                     val msg = error.message?.takeIf { it.isNotBlank() } ?: "网络群组启动失败，请检查网络或服务地址"
-                    if (runtime === created) publish(state.copy(message = msg))
+                    if (runtime === created) publish(state.copy(message = msg), immediate = true)
                     else if (runtime == null && !destroyed) publish(idleState(msg))
                 }
             } catch (_: Exception) {
@@ -539,7 +627,7 @@ internal open class GroupIntercomService : Service() {
         if (destroyed) return
         if (starting != null || runtime != null || GroupRuntimeOwnership.hasOwner() ||
             GroupGoOwnership.process.hasOwner() || LegacyRuntimeOwnership.hasOwner()) {
-            publish(state.copy(message = "正在对讲或释放网络，请稍后重试"))
+            publish(state.copy(message = "正在对讲或释放网络，请稍后重试"), immediate = true)
             return
         }
         if (!available()) {
@@ -555,8 +643,7 @@ internal open class GroupIntercomService : Service() {
             vox = GroupAudioControlStore.peek(this).voxEnabled
         )
         try {
-            getSystemService(NotificationManager::class.java).cancel(TERMINAL_NOTIFICATION_ID)
-            startForeground(NOTIFICATION_ID, notification())
+            startForegroundNotification()
         } catch (_: Exception) {
             starting = null
             publish(idleState("无法启动前台对讲，请返回页面重试"))
@@ -609,7 +696,7 @@ internal open class GroupIntercomService : Service() {
                 } catch (error: Exception) {
                     created.close()
                     val msg = error.message?.takeIf { it.isNotBlank() } ?: "双模群组启动失败，请检查网络或服务地址"
-                    if (runtime === created) publish(state.copy(message = msg))
+                    if (runtime === created) publish(state.copy(message = msg), immediate = true)
                     else if (runtime == null && !destroyed) publish(idleState(msg))
                 }
             } catch (_: Exception) {
@@ -627,7 +714,7 @@ internal open class GroupIntercomService : Service() {
         if (destroyed) return
         if (starting != null || runtime != null || GroupRuntimeOwnership.hasOwner() ||
             GroupGoOwnership.process.hasOwner() || LegacyRuntimeOwnership.hasOwner()) {
-            publish(state.copy(message = "正在对讲或释放网络，请稍后重试"))
+            publish(state.copy(message = "正在对讲或释放网络，请稍后重试"), immediate = true)
             return
         }
         if (!available()) {
@@ -639,8 +726,7 @@ internal open class GroupIntercomService : Service() {
         state = GroupServiceState(message = "正在准备本地群组", busy = true,
             route = AudioRoutePreferences(this).load(), vox = GroupAudioControlStore.peek(this).voxEnabled)
         try {
-            getSystemService(NotificationManager::class.java).cancel(TERMINAL_NOTIFICATION_ID)
-            startForeground(NOTIFICATION_ID, notification())
+            startForegroundNotification()
         } catch (_: Exception) {
             starting = null
             publish(idleState("无法启动前台对讲，请返回页面重试"))
@@ -682,7 +768,7 @@ internal open class GroupIntercomService : Service() {
                     created.start(code)
                 } catch (_: Exception) {
                     created.close()
-                    if (runtime === created) publish(state.copy(message = "群组启动失败，正在释放网络"))
+                    if (runtime === created) publish(state.copy(message = "群组启动失败，正在释放网络"), immediate = true)
                     else if (runtime == null && !destroyed) publish(idleState("群组启动失败，请检查无线网络后重试"))
                 }
             } catch (_: Exception) {
@@ -696,14 +782,29 @@ internal open class GroupIntercomService : Service() {
         }
     }
 
-    private fun publish(value: GroupServiceState) {
+    private fun startForegroundNotification() {
+        getSystemService(NotificationManager::class.java).cancel(TERMINAL_NOTIFICATION_ID)
+        startForeground(NOTIFICATION_ID, notification())
+        foregroundNotificationThrottle.recordBaseline(notificationContentKey())
+    }
+
+    private fun publish(value: GroupServiceState, immediate: Boolean = false) {
         if (destroyed) return
         state = value
         listeners.toList().forEach { listener -> runCatching { listener(value) } }
         if (runtime != null || starting != null) {
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+            val urgent = immediate || value.snapshot?.terminalReason != null ||
+                value.snapshot?.phase == GroupPhase.IDLE ||
+                value.snapshot?.networkMediaState == GroupNetworkMediaState.FAILED
+            foregroundNotificationThrottle.submit(notificationContentKey(), urgent) {
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+            }
+        } else {
+            foregroundNotificationThrottle.reset()
         }
     }
+
+    private fun notificationContentKey(): String = "${notificationTitle()}\u0000${state.message}"
 
     private fun notification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
@@ -815,6 +916,7 @@ internal open class GroupIntercomService : Service() {
     )
 
     private fun stopForegroundCompat() {
+        foregroundNotificationThrottle.reset()
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE)
         else {
             @Suppress("DEPRECATION")
@@ -842,6 +944,7 @@ internal open class GroupIntercomService : Service() {
         internal const val EXTRA_CLOUD_REQUIRE_APPROVAL = "com.kuma.motointercom.extra.CLOUD_REQUIRE_APPROVAL"
         internal const val NOTIFICATION_ID = 2056
         internal const val TERMINAL_NOTIFICATION_ID = 2057
+        internal const val NOTIFICATION_MIN_INTERVAL_MS = 350L
         private const val CHANNEL_ID = "motocom_group"
         private const val TERMINAL_CHANNEL_ID = "motocom_group_events"
     }
