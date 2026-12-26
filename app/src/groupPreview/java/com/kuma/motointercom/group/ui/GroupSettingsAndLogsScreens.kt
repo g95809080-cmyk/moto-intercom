@@ -906,6 +906,30 @@ internal fun GroupSettingsContent(
         }
     }
 
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_nav_hint"),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GlassVectorIcon(
+                kind = GlassIconKind.INFO,
+                tint = colors.textSecondary,
+                size = 16.dp,
+                modifier = Modifier.padding(top = 1.dp)
+            )
+            Text(
+                text = NAV_AUDIO_HINT,
+                style = GroupGlassTypography.compact,
+                color = colors.textSecondary
+            )
+        }
+    }
+
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),

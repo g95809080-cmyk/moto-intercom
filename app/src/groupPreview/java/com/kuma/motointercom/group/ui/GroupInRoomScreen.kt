@@ -91,6 +91,9 @@ internal sealed interface GroupInRoomSheet {
     ) : GroupInRoomSheet
 }
 
+internal const val NAV_AUDIO_HINT =
+    "同时使用高德导航时，请在高德导航 App 中开启“通话时导航播报”，否则可能只有对讲声、没有导航声。"
+
 @Composable
 internal fun GroupInRoomContent(
     state: GroupServiceState,
@@ -1869,6 +1872,31 @@ private fun AudioRouteOverlaySheetContent(
                         )
                     }
                 }
+            }
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sheet_nav_hint"),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.card,
+            border = BorderStroke(1.dp, colors.glassBorder)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassVectorIcon(
+                    kind = GlassIconKind.INFO,
+                    tint = colors.textSecondary,
+                    size = 16.dp,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+                Text(
+                    text = NAV_AUDIO_HINT,
+                    style = GroupGlassTypography.compact,
+                    color = colors.textSecondary
+                )
             }
         }
         if (showVox) {

@@ -16,6 +16,50 @@ import java.util.UUID
 @Config(sdk = [35])
 class GroupScreenComposeTest {
     @get:Rule val compose = createComposeRule()
+    private val navAudioHint = "同时使用高德导航时，请在高德导航 App 中开启“通话时导航播报”，否则可能只有对讲声、没有导航声。"
+
+    private fun inRoomHostState(): GroupServiceState {
+        val hostId = UUID(0, 1).toString()
+        val roomKey = GroupRoomKey(UUID(0, 10).toString(), UUID(0, 11).toString())
+        val hostLease = GroupMemberLease(hostId, UUID(0, 11).toString(), 1, 1)
+        val roster = GroupRoster(
+            key = roomKey,
+            hostId = hostId,
+            publication = 1,
+            ended = false,
+            members = listOf(GroupMember(hostLease, role = GroupRole.OWNER)),
+            links = emptyList(),
+            names = mapOf(hostId to "队长"),
+            riderIncludesFormation = true
+        )
+        return GroupServiceState(
+            GroupSessionSnapshot(
+                GroupPhase.IN_ROOM, UUID.randomUUID(), null, roster, hostLease,
+                GroupParticipation().begin(roomKey), GroupJoinCode("654321"), true,
+                "房间已创建", emptyList(), roster.names, emptySet()
+            ),
+            busy = true
+        )
+    }
+
+    @Test fun navBroadcastHintIsShownInRoomAudioSheet() {
+        val state = inRoomHostState()
+        compose.setContent { MotoComTheme { GroupScreen(state, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag("open_audio_sheet").performScrollTo().performClick()
+        compose.onNodeWithTag("sheet_nav_hint").assertIsDisplayed()
+        compose.onNodeWithText(navAudioHint).assertIsDisplayed()
+    }
+
+    @Test fun navBroadcastHintIsShownInSettingsAudioSection() {
+        val state = inRoomHostState()
+        compose.setContent { MotoComTheme { GroupScreen(state, {}, {}, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithTag("open_governance_sheet").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("系统设置").performClick()
+        compose.onNodeWithTag("settings_screen").assertIsDisplayed()
+        compose.onNodeWithTag("settings_nav_hint").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(navAudioHint).assertIsDisplayed()
+    }
+
     @Test fun joinRequiresSixDigitsAndClearsCodeAfterExplicitAction() {
         var requested: String? = null
         compose.setContent { MotoComTheme { GroupScreen(GroupServiceState(), { requested = it }, {}, {}, {}, {}, {}, {}) } }
