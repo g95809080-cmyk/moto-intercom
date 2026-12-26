@@ -1,0 +1,408 @@
+COMMAND: .\gradlew.bat --no-daemon :app:testGroupPreviewUnitTest :app:testGroupPreviewReleaseUnitTest :app:lintGroupPreview :app:lintGroupPreviewRelease :app:assembleGroupPreview
+WORKDIR: C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android
+JAVA_HOME: C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot
+STARTED: 2026-12-26T17:00:34.3868519+08:00
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.5.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :buildSrc:compileJava
+> Task :buildSrc:compileGroovy NO-SOURCE
+> Task :buildSrc:processResources NO-SOURCE
+> Task :buildSrc:classes
+> Task :buildSrc:jar
+
+> Configure project :app
+WARNING: The option setting 'android.overridePathCheck=true' is experimental.
+The current default is 'false'.
+Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preGroupPreviewBuild UP-TO-DATE
+> Task :app:generateGroupPreviewBuildConfig
+> Task :app:generateGroupPreviewResources
+> Task :app:packageGroupPreviewResources
+> Task :app:processGroupPreviewNavigationResources
+> Task :app:javaPreCompileGroupPreview
+> Task :app:parseGroupPreviewLocalResources
+> Task :app:mapGroupPreviewSourceSetPaths
+> Task :app:checkGroupPreviewAarMetadata
+> Task :app:compileGroupPreviewNavigationResources
+> Task :app:generateGroupPreviewRFile
+> Task :app:mergeGroupPreviewResources
+> Task :app:createGroupPreviewCompatibleScreenManifests
+> Task :app:extractDeepLinksGroupPreview
+> Task :app:processGroupPreviewMainManifest
+> Task :app:processGroupPreviewManifest
+> Task :app:preGroupPreviewUnitTestBuild UP-TO-DATE
+> Task :app:generateGroupPreviewAssets UP-TO-DATE
+> Task :app:javaPreCompileGroupPreviewUnitTest
+> Task :app:mergeGroupPreviewAssets
+
+> Task :app:mergeGroupPreviewUnitTestManifest
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreview\tempFile2ProcessTestManifest5179645455196945311.xml:20:5-22:48 Warning:
+	uses-permission#android.permission.ACCESS_FINE_LOCATION@android:maxSdkVersion was tagged at tempFile2ProcessTestManifest5179645455196945311.xml:20 to remove other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreview\tempFile2ProcessTestManifest5179645455196945311.xml:23:5-25:48 Warning:
+	uses-permission#android.permission.ACCESS_COARSE_LOCATION@android:maxSdkVersion was tagged at tempFile2ProcessTestManifest5179645455196945311.xml:23 to remove other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreview\tempFile2ProcessTestManifest5179645455196945311.xml:61:5-107:19 Warning:
+	application@android:label was tagged at tempFile2ProcessTestManifest5179645455196945311.xml:61 to replace other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreview\tempFile2ProcessTestManifest5179645455196945311.xml:74:9-76:35 Warning:
+	activity#com.kuma.motointercom.MainActivity was tagged at tempFile2ProcessTestManifest5179645455196945311.xml:74 to remove other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreview\tempFile2ProcessTestManifest5179645455196945311.xml:78:9-80:35 Warning:
+	service#com.kuma.motointercom.IntercomService was tagged at tempFile2ProcessTestManifest5179645455196945311.xml:78 to remove other declarations but no other declaration present
+
+> Task :app:processGroupPreviewUnitTestManifest
+> Task :app:preGroupPreviewReleaseBuild UP-TO-DATE
+> Task :app:generateGroupPreviewReleaseBuildConfig
+> Task :app:generateGroupPreviewReleaseResources
+> Task :app:packageGroupPreviewReleaseResources
+> Task :app:processGroupPreviewReleaseNavigationResources
+> Task :app:javaPreCompileGroupPreviewRelease
+> Task :app:mapGroupPreviewReleaseSourceSetPaths
+> Task :app:compileGroupPreviewReleaseNavigationResources
+> Task :app:checkGroupPreviewReleaseAarMetadata
+> Task :app:parseGroupPreviewReleaseLocalResources
+> Task :app:createGroupPreviewReleaseCompatibleScreenManifests
+> Task :app:generateGroupPreviewReleaseRFile
+> Task :app:extractDeepLinksGroupPreviewRelease
+> Task :app:processGroupPreviewReleaseMainManifest
+> Task :app:processGroupPreviewReleaseManifest
+> Task :app:preGroupPreviewReleaseUnitTestBuild UP-TO-DATE
+> Task :app:generateGroupPreviewReleaseAssets UP-TO-DATE
+> Task :app:javaPreCompileGroupPreviewReleaseUnitTest
+> Task :app:mergeGroupPreviewReleaseAssets
+
+> Task :app:mergeGroupPreviewReleaseUnitTestManifest
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreviewRelease\tempFile2ProcessTestManifest14212811474674325030.xml:20:5-22:48 Warning:
+	uses-permission#android.permission.ACCESS_FINE_LOCATION@android:maxSdkVersion was tagged at tempFile2ProcessTestManifest14212811474674325030.xml:20 to remove other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreviewRelease\tempFile2ProcessTestManifest14212811474674325030.xml:23:5-25:48 Warning:
+	uses-permission#android.permission.ACCESS_COARSE_LOCATION@android:maxSdkVersion was tagged at tempFile2ProcessTestManifest14212811474674325030.xml:23 to remove other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreviewRelease\tempFile2ProcessTestManifest14212811474674325030.xml:61:5-107:19 Warning:
+	application@android:label was tagged at tempFile2ProcessTestManifest14212811474674325030.xml:61 to replace other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreviewRelease\tempFile2ProcessTestManifest14212811474674325030.xml:74:9-76:35 Warning:
+	activity#com.kuma.motointercom.MainActivity was tagged at tempFile2ProcessTestManifest14212811474674325030.xml:74 to remove other declarations but no other declaration present
+C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\build\intermediates\tmp\manifest\test\groupPreviewRelease\tempFile2ProcessTestManifest14212811474674325030.xml:78:9-80:35 Warning:
+	service#com.kuma.motointercom.IntercomService was tagged at tempFile2ProcessTestManifest14212811474674325030.xml:78 to remove other declarations but no other declaration present
+
+> Task :app:processGroupPreviewReleaseUnitTestManifest
+> Task :app:extractProguardFiles
+> Task :app:mergeGroupPreviewNativeDebugMetadata NO-SOURCE
+> Task :app:compressGroupPreviewAssets
+> Task :app:generateGroupPreviewGlobalSynthetics
+> Task :app:processGroupPreviewManifestForPackage
+> Task :app:checkGroupPreviewDuplicateClasses
+> Task :app:desugarGroupPreviewFileDependencies
+> Task :app:processGroupPreviewResources
+> Task :app:packageGroupPreviewUnitTestForUnitTest
+> Task :app:processGroupPreviewReleaseManifestForPackage
+> Task :app:generateGroupPreviewUnitTestConfig
+> Task :app:mergeLibDexGroupPreview
+> Task :app:mergeGroupPreviewReleaseResources
+> Task :app:mergeExtDexGroupPreview
+> Task :app:kspGroupPreviewReleaseKotlin
+> Task :app:kspGroupPreviewKotlin
+> Task :app:configureCMakeDebug[arm64-v8a]
+> Task :app:processGroupPreviewReleaseResources
+> Task :app:buildCMakeDebug[arm64-v8a]
+> Task :app:packageGroupPreviewReleaseUnitTestForUnitTest
+> Task :app:generateGroupPreviewReleaseUnitTestConfig
+> Task :app:configureCMakeDebug[armeabi-v7a]
+> Task :app:buildCMakeDebug[armeabi-v7a]
+> Task :app:configureCMakeDebug[x86_64]
+
+> Task :app:buildCMakeDebug[x86_64]
+C/C++: ninja: Entering directory `C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android\app\.cxx\Debug\2f225it1\x86_64'
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/celt_lpc.c:36:
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/denoise.h:29:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/rnn.c:36:
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/rnn.h:31:
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/rnnoise_data.h:5:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/parse_lpcnet_weights.c:33:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/pitch.c:40:
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/denoise.h:29:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/denoise.c:38:
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/denoise.h:29:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.c:37:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet_default.c:35:
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet_arch.h:31:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/rnnoise_data.c:6:
+C/C++: In file included from C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/rnnoise_data.h:5:
+C/C++: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/cpp/third_party/rnnoise/src/nnet.h:163:2: warning: "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance" [-W#warnings]
+C/C++:   163 | #warning "Only SSE and SSE2 are available. On newer machines, enable SSSE3/AVX/AVX2 using -march= to get better performance"
+C/C++:       |  ^
+C/C++: 1 warning generated.
+
+> Task :app:mergeGroupPreviewJniLibFolders
+> Task :app:validateSigningGroupPreview
+> Task :app:writeGroupPreviewAppMetadata
+> Task :app:writeGroupPreviewSigningConfigVersions
+> Task :app:mergeGroupPreviewNativeLibs
+> Task :app:stripGroupPreviewDebugSymbols
+> Task :app:compileGroupPreviewKotlin
+> Task :app:compileGroupPreviewReleaseKotlin
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupActivity.kt:552:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupActivity.kt:553:15 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)} passing
+      in a {@link RequestMultiplePermissions} object for the {@link ActivityResultContract} and
+      handling the result in the {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupIntercomService.kt:714:31 'constructor(p0: Context!): Notification.Builder' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupIntercomService.kt:795:31 'constructor(p0: Context!): Notification.Builder' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:121:47 'static field ACTION_SCO_AUDIO_STATE_UPDATED: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:124:57 'static field EXTRA_SCO_AUDIO_STATE: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:133:34 'static field SCO_AUDIO_STATE_CONNECTED: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:143:34 'static field SCO_AUDIO_STATE_DISCONNECTED: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:154:34 'static field SCO_AUDIO_STATE_ERROR: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:611:30 'var isSpeakerphoneOn: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:613:38 'var isSpeakerphoneOn: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:704:27 'val isBluetoothScoAvailableOffCall: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:839:48 'static field ACTION_SCO_AUDIO_STATE_UPDATED: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:13:8 'class PhoneStateListener : Any' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:167:67 'class PhoneStateListener : Any' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:196:49 'class PhoneStateListener : Any' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:290:85 'val callState: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/FreshDiscoveryObservation.kt:10:43 Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.3.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/LanDiscoveryCoordinator.kt:541:38 'val allNetworks: Array<(out) Network!>' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainActivity.kt:290:41 'fun onBackPressed(): Unit' is deprecated. This method has been deprecated in favor of using the
+      {@link OnBackPressedDispatcher} via {@link #getOnBackPressedDispatcher()}.
+      The OnBackPressedDispatcher controls how back button events are dispatched
+      to one or more {@link OnBackPressedCallback} objects.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainActivity.kt:299:15 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)} passing
+      in a {@link RequestMultiplePermissions} object for the {@link ActivityResultContract} and
+      handling the result in the {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainActivity.kt:623:17 'fun startActivityForResult(intent: Intent, requestCode: Int): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)}
+      passing in a {@link StartActivityForResult} object for the {@link ActivityResultContract}.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainScreen.kt:575:29 'fun setDecorFitsSystemWindows(p0: Boolean): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainScreen.kt:600:25 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainScreen.kt:601:25 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:63:14 'fun setPriority(p0: Int): Notification.Builder!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:63:39 'static field PRIORITY_HIGH: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:68:14 'fun addAction(p0: Int, p1: CharSequence!, p2: PendingIntent!): Notification.Builder!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:69:14 'fun addAction(p0: Int, p1: CharSequence!, p2: PendingIntent!): Notification.Builder!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/WifiDirectTunnel.kt:10:7 'class NetworkInfo : Any, Parcelable' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/WifiDirectTunnel.kt:175:37 'val isConnected: Boolean' is deprecated. Deprecated in Java.
+
+> Task :app:compileGroupPreviewKotlin
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupActivity.kt:552:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupActivity.kt:553:15 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)} passing
+      in a {@link RequestMultiplePermissions} object for the {@link ActivityResultContract} and
+      handling the result in the {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupIntercomService.kt:714:31 'constructor(p0: Context!): Notification.Builder' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/groupPreview/java/com/kuma/motointercom/GroupIntercomService.kt:795:31 'constructor(p0: Context!): Notification.Builder' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:121:47 'static field ACTION_SCO_AUDIO_STATE_UPDATED: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:124:57 'static field EXTRA_SCO_AUDIO_STATE: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:133:34 'static field SCO_AUDIO_STATE_CONNECTED: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:143:34 'static field SCO_AUDIO_STATE_DISCONNECTED: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:154:34 'static field SCO_AUDIO_STATE_ERROR: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:611:30 'var isSpeakerphoneOn: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:613:38 'var isSpeakerphoneOn: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:704:27 'val isBluetoothScoAvailableOffCall: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/AudioRouteController.kt:839:48 'static field ACTION_SCO_AUDIO_STATE_UPDATED: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:13:8 'class PhoneStateListener : Any' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:167:67 'class PhoneStateListener : Any' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:196:49 'class PhoneStateListener : Any' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/CommunicationAudioCoordinator.kt:290:85 'val callState: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/FreshDiscoveryObservation.kt:10:43 Non-public primary constructor is exposed via the generated 'copy()' method of the 'data' class.
+
+The generated 'copy()' will change its visibility in future releases.
+
+To suppress the warning do one of the following:
+- Annotate the data class with the '@ConsistentCopyVisibility' annotation.
+- Use the '-Xconsistent-data-class-copy-visibility' compiler flag.
+- Annotate the data class with the '@ExposedCopyVisibility' annotation 
+  (Discouraged, but can be used to keep binary compatibility).
+
+To learn more, see the documentation of the '@ConsistentCopyVisibility' and '@ExposedCopyVisibility' annotations.
+
+This will become an error in language version 2.3.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/LanDiscoveryCoordinator.kt:541:38 'val allNetworks: Array<(out) Network!>' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainActivity.kt:290:41 'fun onBackPressed(): Unit' is deprecated. This method has been deprecated in favor of using the
+      {@link OnBackPressedDispatcher} via {@link #getOnBackPressedDispatcher()}.
+      The OnBackPressedDispatcher controls how back button events are dispatched
+      to one or more {@link OnBackPressedCallback} objects.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainActivity.kt:299:15 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)} passing
+      in a {@link RequestMultiplePermissions} object for the {@link ActivityResultContract} and
+      handling the result in the {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainActivity.kt:623:17 'fun startActivityForResult(intent: Intent, requestCode: Int): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)}
+      passing in a {@link StartActivityForResult} object for the {@link ActivityResultContract}.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainScreen.kt:575:29 'fun setDecorFitsSystemWindows(p0: Boolean): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainScreen.kt:600:25 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/MainScreen.kt:601:25 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:63:14 'fun setPriority(p0: Int): Notification.Builder!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:63:39 'static field PRIORITY_HIGH: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:68:14 'fun addAction(p0: Int, p1: CharSequence!, p2: PendingIntent!): Notification.Builder!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/SessionNotificationFactory.kt:69:14 'fun addAction(p0: Int, p1: CharSequence!, p2: PendingIntent!): Notification.Builder!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/WifiDirectTunnel.kt:10:7 'class NetworkInfo : Any, Parcelable' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/main/java/com/kuma/motointercom/WifiDirectTunnel.kt:175:37 'val isConnected: Boolean' is deprecated. Deprecated in Java.
+
+> Task :app:compileGroupPreviewReleaseJavaWithJavac
+> Task :app:compileGroupPreviewJavaWithJavac
+> Task :app:processGroupPreviewJavaRes
+> Task :app:processGroupPreviewReleaseJavaRes
+> Task :app:bundleGroupPreviewClassesToCompileJar
+> Task :app:bundleGroupPreviewReleaseClassesToCompileJar
+> Task :app:generateGroupPreviewLintReportModel
+> Task :app:kspGroupPreviewUnitTestKotlin
+> Task :app:kspGroupPreviewReleaseUnitTestKotlin
+> Task :app:generateGroupPreviewUnitTestLintModel
+> Task :app:generateGroupPreviewReleaseLintReportModel
+> Task :app:generateGroupPreviewReleaseUnitTestLintModel
+> Task :app:transformGroupPreviewClassesWithAsm
+> Task :app:transformGroupPreviewReleaseClassesWithAsm
+> Task :app:bundleGroupPreviewClassesToRuntimeJar
+> Task :app:mergeGroupPreviewJavaResource
+> Task :app:dexBuilderGroupPreview
+> Task :app:bundleGroupPreviewReleaseClassesToRuntimeJar
+> Task :app:mergeProjectDexGroupPreview
+> Task :app:packageGroupPreview
+> Task :app:createGroupPreviewApkListingFileRedirect
+> Task :app:assembleGroupPreview
+> Task :app:compileGroupPreviewUnitTestKotlin
+> Task :app:compileGroupPreviewReleaseUnitTestKotlin
+> Task :app:lintAnalyzeGroupPreview
+> Task :app:lintAnalyzeGroupPreviewUnitTest
+> Task :app:lintAnalyzeGroupPreviewRelease
+
+> Task :app:compileGroupPreviewReleaseUnitTestKotlin
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/AudioRouteControllerRobolectricTest.kt:512:33 'static field ACTION_SCO_AUDIO_STATE_UPDATED: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/AudioRouteControllerRobolectricTest.kt:513:30 'static field EXTRA_SCO_AUDIO_STATE: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/AudioRouteControllerRobolectricTest.kt:514:30 'static field SCO_AUDIO_STATE_CONNECTED: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/BluetoothPermissionRecoveryRobolectricTest.kt:65:37 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:9:8 'class NetworkInfo : Any, Parcelable' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:93:59 'static field TYPE_VPN: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:315:34 'val connectionInfo: WifiInfo!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:317:47 'static field TYPE_MOBILE: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:318:47 'static field TYPE_WIFI: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:319:70 'fun getNetworkInfo(p0: Network?): NetworkInfo?' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:328:42 'static fun newInstance(p0: NetworkInfo.DetailedState!, p1: Int, p2: Int, p3: Boolean, p4: Boolean): NetworkInfo!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:328:54 'class NetworkInfo : Any, Parcelable' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:328:66 'enum class DetailedState : Enum<NetworkInfo.DetailedState!>' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:332:65 'static field TYPE_WIFI: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/MainScreenRobolectricTest.kt:1233:44 'fun replaceSystemWindowInsets(p0: Int, p1: Int, p2: Int, p3: Int): WindowInsets' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/RiderAudioEngineGroupOwnershipTest.kt:256:116 Unchecked cast of 'Any!' to 'Function1<Throwable, Unit>'.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/RiderAudioEngineGroupOwnershipTest.kt:280:116 Unchecked cast of 'Any!' to 'Function1<Throwable, Unit>'.
+
+> Task :app:compileGroupPreviewReleaseUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processGroupPreviewReleaseUnitTestJavaRes
+> Task :app:testGroupPreviewReleaseUnitTest
+
+> Task :app:compileGroupPreviewUnitTestKotlin
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/AudioRouteControllerRobolectricTest.kt:512:33 'static field ACTION_SCO_AUDIO_STATE_UPDATED: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/AudioRouteControllerRobolectricTest.kt:513:30 'static field EXTRA_SCO_AUDIO_STATE: String' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/AudioRouteControllerRobolectricTest.kt:514:30 'static field SCO_AUDIO_STATE_CONNECTED: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/BluetoothPermissionRecoveryRobolectricTest.kt:65:37 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:9:8 'class NetworkInfo : Any, Parcelable' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:93:59 'static field TYPE_VPN: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:315:34 'val connectionInfo: WifiInfo!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:317:47 'static field TYPE_MOBILE: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:318:47 'static field TYPE_WIFI: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:319:70 'fun getNetworkInfo(p0: Network?): NetworkInfo?' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:328:42 'static fun newInstance(p0: NetworkInfo.DetailedState!, p1: Int, p2: Int, p3: Boolean, p4: Boolean): NetworkInfo!' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:328:54 'class NetworkInfo : Any, Parcelable' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:328:66 'enum class DetailedState : Enum<NetworkInfo.DetailedState!>' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/LanConnectFailureServiceRobolectricTest.kt:332:65 'static field TYPE_WIFI: Int' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/MainScreenRobolectricTest.kt:1233:44 'fun replaceSystemWindowInsets(p0: Int, p1: Int, p2: Int, p3: Int): WindowInsets' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/RiderAudioEngineGroupOwnershipTest.kt:256:116 Unchecked cast of 'Any!' to 'Function1<Throwable, Unit>'.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/test/java/com/kuma/motointercom/RiderAudioEngineGroupOwnershipTest.kt:280:116 Unchecked cast of 'Any!' to 'Function1<Throwable, Unit>'.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/testGroupPreview/java/com/kuma/motointercom/GroupR4ScreenAndServiceTest.kt:25:29 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/testGroupPreview/java/com/kuma/motointercom/GroupR5ScreenAndServiceTest.kt:24:29 'fun createComposeRule(effectContext: CoroutineContext = ...): ComposeContentTestRule' is deprecated. Use `androidx.compose.ui.test.junit4.v2.createComposeRule` instead. The v2 APIs use StandardTestDispatcher instead of UnconfinedTestDispatcher, which aligns with standard coroutine behavior by queuing tasks rather than executing them immediately. Tests relying on immediate execution may require explicit synchronization. Please refer to the migration guide for more details.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/testGroupPreview/java/com/kuma/motointercom/group/GroupNetworkReleaseTest.kt:39:59 'var isWifiEnabled: Boolean' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/testGroupPreview/java/com/kuma/motointercom/group/network/GroupBleServerTest.kt:43:27 'fun setEnabled(p0: Boolean): Unit' is deprecated. Deprecated in Java.
+w: file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/src/testGroupPreview/java/com/kuma/motointercom/group/network/GroupWifiHostTest.kt:32:59 'var isWifiEnabled: Boolean' is deprecated. Deprecated in Java.
+
+> Task :app:compileGroupPreviewUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processGroupPreviewUnitTestJavaRes
+> Task :app:testGroupPreviewUnitTest
+> Task :app:lintAnalyzeGroupPreviewReleaseUnitTest
+
+> Task :app:lintReportGroupPreview
+Wrote HTML report to file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/build/reports/lint-results-groupPreview.html
+Wrote SARIF report to file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/build/reports/lint-results-groupPreview.sarif
+
+> Task :app:lintGroupPreview
+
+> Task :app:lintReportGroupPreviewRelease
+Wrote HTML report to file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/build/reports/lint-results-groupPreviewRelease.html
+Wrote SARIF report to file:///C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android/app/build/reports/lint-results-groupPreviewRelease.sarif
+
+> Task :app:lintGroupPreviewRelease
+
+BUILD SUCCESSFUL in 4m 41s
+106 actionable tasks: 106 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.5.0/userguide/configuration_cache_enabling.html
+
+EXIT_CODE: 0
+FINISHED: 2026-12-26T17:05:16.0547966+08:00

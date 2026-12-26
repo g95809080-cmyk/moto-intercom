@@ -1,0 +1,11 @@
+TIMESTAMP: 2026-12-26T17:10:55.8344430+08:00
+COMMAND: Get-FileHash -Algorithm SHA256 <apk>; (Get-Item <apk>).Length
+APK: app/build/outputs/apk/groupPreview/app-groupPreview.apk
+BYTES: 124860853
+SHA256: 14731b5d01bb1ddb71198815c41632371dd49539cd62acae0b6fa8ce9f9b6b41
+APK: app/build/outputs/apk/debug/app-debug.apk
+BYTES: 58475104
+SHA256: d03d8bec21b232573105ee439f17444938c6b7837435eb691530e2287cdfebc1
+APK: app/build/outputs/apk/androidTest/groupPreview/app-groupPreview-androidTest.apk
+BYTES: 1311580
+SHA256: 2f9be3cf5bec4413a10d33a426ba3938fbe964903d3a4bc984ba1ba810bce028

@@ -1,0 +1,41 @@
+WORKDIR: C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android
+TIMESTAMP: 2026-12-26T17:13:58.8600225+08:00
+OS: Microsoft Windows NT 10.0.19044.0
+ENV_SETUP: $env:JAVA_HOME='C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot'; $env:Path="$env:JAVA_HOME\bin;$env:Path" (PowerShell assignment; no process exit code)
+COMMAND: git rev-parse --show-toplevel
+C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-01-android
+EXIT_CODE: 0
+COMMAND: git branch --show-current
+codex/r5-verify-01-android
+EXIT_CODE: 0
+COMMAND: git rev-parse HEAD
+ce3c19e937a0fae26eac51d593cfd1880b838979
+EXIT_CODE: 0
+COMMAND: java -version
+openjdk version "17.0.21.0.2" 2026-10-22 LTS
+OpenJDK Runtime Environment Microsoft-15779939 (build 17.0.21.0.2+1-LTS)
+OpenJDK 64-Bit Server VM Microsoft-15779939 (build 17.0.21.0.2+1-LTS, mixed mode, sharing)
+EXIT_CODE: 0
+COMMAND: .\gradlew.bat --version
+
+------------------------------------------------------------
+Gradle 9.5.0
+------------------------------------------------------------
+
+Build time:    2026-04-28 12:05:30 UTC
+Revision:      3fe117d68f3907790f3809f121aa36303a9151f8
+
+Kotlin:        2.3.20
+Groovy:        4.0.29
+Ant:           Apache Ant(TM) version 1.10.15 compiled on August 25 2024
+Launcher JVM:  17.0.21.0.2 (Microsoft 17.0.21.0.2+1-LTS)
+Daemon JVM:    C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot (no Daemon JVM specified, using current Java home)
+OS:            Windows 10 10.0 amd64
+EXIT_CODE: 0
+COMMAND: 'C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0\aapt2.exe' version
+Android Asset Packaging Tool (aapt) 2.20-15087165
+EXIT_CODE: 0
+ANDROID_SDK_BUILD_TOOLS: 37.0.0
+ANDROID_SDK_BUILD_TOOLS_DIR: C:\Users\Administrator\AppData\Local\Android\Sdk\build-tools\37.0.0
+TOOLS: aapt2.exe, zipalign.exe, apksigner.bat
+FINISHED: 2026-12-26T17:13:59.7154580+08:00

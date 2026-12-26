@@ -1,0 +1,17 @@
+WORKDIR: C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android
+COMMAND (PowerShell): aggregate JUnit XML tests/failures/errors/skipped and Lint XML issue severities from app/build/test-results and app/build/reports.
+STARTED: 2026-12-26T17:12:56.3031396+08:00
+
+TEST_RESULTS:
+TASK: testDebugUnitTest | suites=105 tests=881 failures=0 errors=0 skipped=0
+TASK: testGroupPreviewReleaseUnitTest | suites=1 tests=1 failures=0 errors=0 skipped=0
+TASK: testGroupPreviewUnitTest | suites=45 tests=304 failures=0 errors=0 skipped=0
+TOTAL: suites=151 tests=1186 failures=0 errors=0 skipped=0
+
+LINT_RESULTS:
+REPORT: lint-results-debug.xml | total=88 errors=0 warnings=88 info=0
+REPORT: lint-results-groupPreview.xml | total=98 errors=0 warnings=98 info=0
+REPORT: lint-results-groupPreviewRelease.xml | total=98 errors=0 warnings=98 info=0
+
+FINISHED: 2026-12-26T17:12:56.5420564+08:00
+EXIT_CODE: 0

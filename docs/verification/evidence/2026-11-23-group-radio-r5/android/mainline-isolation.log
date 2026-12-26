@@ -1,0 +1,49 @@
+JAVA_HOME: C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot
+WORKDIR: C:\Users\Administrator\orca\workspaces\moto-intercom\r5-verify-01-android
+STARTED: 2026-12-26T17:12:29.1640066+08:00
+
+REPRODUCIBLE POWERSHELL COMMANDS (MAINLINE):
+$zip = & 'C:\Program Files\Microsoft\jdk-17.0.21.21-hotspot\bin\jar.exe' tf 'app/build/outputs/apk/debug/app-debug.apk'
+$zipVolc = @($zip | Select-String -Pattern 'volc' -CaseSensitive:$false).Count
+$zipBytenn = @($zip | Select-String -Pattern 'bytenn' -CaseSensitive:$false).Count
+$zipContextCompat = @($zip | Select-String -Pattern 'ContextCompat' -CaseSensitive:$false).Count
+$dex = & 'C:\Users\Administrator\AppData\Local\Android\Sdk\cmdline-tools\latest\bin\apkanalyzer.bat' dex packages --defined-only 'app/build/outputs/apk/debug/app-debug.apk'
+$classes = @($dex | Where-Object { $_ -match '^C ' })
+$dexVolc = @($classes | Select-String -Pattern 'volc' -CaseSensitive:$false).Count
+$dexBytenn = @($classes | Select-String -Pattern 'bytenn' -CaseSensitive:$false).Count
+$dexSupportContextCompat = @($classes | Select-String -Pattern 'android\.support\.v4\.content\.ContextCompat' -CaseSensitive:$true).Count
+
+GROUP PREVIEW CONTROL (probe sensitivity): same commands with 'app/build/outputs/apk/groupPreview/app-groupPreview.apk'
+
+APK: app/build/outputs/apk/groupPreview/app-groupPreview.apk
+JAR_EXIT_CODE: 0
+APKANALYZER_EXIT_CODE: 0
+ZIP_ENTRIES: 224
+ZIP_MATCHES: volc=3 bytenn=2 ContextCompat=0
+ZIP_VOLC_MATCH_LINES:
+lib/arm64-v8a/libvolcenginertc.so
+lib/armeabi-v7a/libvolcenginertc.so
+lib/x86_64/libvolcenginertc.so
+ZIP_BYTENN_MATCH_LINES:
+lib/arm64-v8a/libbytenn.so
+lib/armeabi-v7a/libbytenn.so
+DEX_DEFINED_CLASSES: 28779
+DEX_PREVIEW_ISOLATION_MATCHES: volc=31 bytenn=0 android.support.v4.content.ContextCompat=1
+DEX_ANDROIDX_CORE_CONTEXTCOMPAT_CLASSES(EXPECTED_NON_PREVIEW_DEPENDENCY): 7
+
+APK: app/build/outputs/apk/debug/app-debug.apk
+JAR_EXIT_CODE: 0
+APKANALYZER_EXIT_CODE: 0
+ZIP_ENTRIES: 203
+ZIP_MATCHES: volc=0 bytenn=0 ContextCompat=0
+ZIP_VOLC_MATCH_LINES:
+<none>
+ZIP_BYTENN_MATCH_LINES:
+<none>
+DEX_DEFINED_CLASSES: 20112
+DEX_PREVIEW_ISOLATION_MATCHES: volc=0 bytenn=0 android.support.v4.content.ContextCompat=0
+DEX_ANDROIDX_CORE_CONTEXTCOMPAT_CLASSES(EXPECTED_NON_PREVIEW_DEPENDENCY): 7
+
+MAINLINE_ISOLATION_RESULT: PASS
+EXIT_CODE: 0
+FINISHED: 2026-12-26T17:12:37.4970599+08:00
