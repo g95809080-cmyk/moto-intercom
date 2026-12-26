@@ -1,0 +1,392 @@
+# R5-VERIFY-02 Node group-cloud test evidence
+Worktree: C:/Users/Administrator/orca/workspaces/moto-intercom/r5-verify-02-cloud
+Branch: codex/r5-verify-02-cloud
+HEAD: ce3c19e937a0fae26eac51d593cfd1880b838979
+StartedAt: 2026-12-26T17:01:00+08:00
+Node: v22.23.2
+npm: 10.9.8
+Command: cd tools/group-cloud; npm test
+--- stdout/stderr ---
+
+> motocom-group-cloud@0.1.0 test
+> node --test server.test.mjs entitlement.test.mjs
+
+TAP version 13
+# (node:70132) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: activation code format normalization, checksum validation, and rate limiting
+ok 1 - activation code format normalization, checksum validation, and rate limiting
+  ---
+  duration_ms: 175.2222
+  type: 'test'
+  ...
+# Subtest: host-sponsored NETWORK & HYBRID creation, free member join, maxMembers cap, and concurrent room limit
+ok 2 - host-sponsored NETWORK & HYBRID creation, free member join, maxMembers cap, and concurrent room limit
+  ---
+  duration_ms: 109.2446
+  type: 'test'
+  ...
+# Subtest: HYBRID LOCAL zero billing, CLOUD person-seconds billing, dynamic TTL, low warning, owner transfer attribution, and BanRoomUser exhaustion
+ok 3 - HYBRID LOCAL zero billing, CLOUD person-seconds billing, dynamic TTL, low warning, owner transfer attribution, and BanRoomUser exhaustion
+  ---
+  duration_ms: 928.4874
+  type: 'test'
+  ...
+# Subtest: code stacking, bounded 7-day device rebind with old room termination, and admin reset-rebind
+ok 4 - code stacking, bounded 7-day device rebind with old room termination, and admin reset-rebind
+  ---
+  duration_ms: 124.5049
+  type: 'test'
+  ...
+# Subtest: admin HTTP API auth, idempotency, topup, revoke with BanRoomUser, global quota emergency stop, and SQLite persistence
+ok 5 - admin HTTP API auth, idempotency, topup, revoke with BanRoomUser, global quota emergency stop, and SQLite persistence
+  ---
+  duration_ms: 188.3826
+  type: 'test'
+  ...
+# Subtest: visual admin panel static routes enforce strict CSP, allowlist isolation, fail-closed when disabled, and overview dailyUsage split
+ok 6 - visual admin panel static routes enforce strict CSP, allowlist isolation, fail-closed when disabled, and overview dailyUsage split
+  ---
+  duration_ms: 220.0254
+  type: 'test'
+  ...
+# Subtest: requireCodeForJoin toggle and anti-idle maxSessionMinutes cutoff work end to end
+ok 7 - requireCodeForJoin toggle and anti-idle maxSessionMinutes cutoff work end to end
+  ---
+  duration_ms: 887.1944
+  type: 'test'
+  ...
+# Subtest: P0-1 regression: entitlement token bound to device-A cannot be used by device-B to create or join rooms
+ok 8 - P0-1 regression: entitlement token bound to device-A cannot be used by device-B to create or join rooms
+  ---
+  duration_ms: 120.4996
+  type: 'test'
+  ...
+# Subtest: P0-2 regression: switchTransport(CLOUD) stays atomic on LOCAL when global quota is exhausted during OpenAPI unban await
+ok 9 - P0-2 regression: switchTransport(CLOUD) stays atomic on LOCAL when global quota is exhausted during OpenAPI unban await
+  ---
+  duration_ms: 32.0732
+  type: 'test'
+  ...
+# Subtest: P1-1, P1-3, P1-4 regressions: idempotency conflict, CLI cleartext rejection, and proxy-header-immune admin rate limit
+ok 10 - P1-1, P1-3, P1-4 regressions: idempotency conflict, CLI cleartext rejection, and proxy-header-immune admin rate limit
+  ---
+  duration_ms: 473.0957
+  type: 'test'
+  ...
+# Subtest: admin UI portal-sso session boundary: 401 and logout abort in-flight reveal/mint/load, close modals, stop timers, clear storage, and prevent stale DOM writeback
+ok 11 - admin UI portal-sso session boundary: 401 and logout abort in-flight reveal/mint/load, close modals, stop timers, clear storage, and prevent stale DOM writeback
+  ---
+  duration_ms: 49.2615
+  type: 'test'
+  ...
+# (node:52040) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: formal v001 token uses the documented binary layout and HMAC-SHA256 signature
+ok 12 - formal v001 token uses the documented binary layout and HMAC-SHA256 signature
+  ---
+  duration_ms: 3.5625
+  type: 'test'
+  ...
+# Subtest: RTC admin signing includes host, body hash and date without exposing secrets
+ok 13 - RTC admin signing includes host, body hash and date without exposing secrets
+  ---
+  duration_ms: 3.4687
+  type: 'test'
+  ...
+# Subtest: RTC admin rejects malformed, empty, or unconfirmed 200 responses
+ok 14 - RTC admin rejects malformed, empty, or unconfirmed 200 responses
+  ---
+  duration_ms: 17.8138
+  type: 'test'
+  ...
+# Subtest: RTC admin accepts documented confirmations matching the action and target
+ok 15 - RTC admin accepts documented confirmations matching the action and target
+  ---
+  duration_ms: 2.3877
+  type: 'test'
+  ...
+# Subtest: network room is RTC-only, reports 50 visible seats, and no longer exposes TURN or signaling relays
+ok 16 - network room is RTC-only, reports 50 visible seats, and no longer exposes TURN or signaling relays
+  ---
+  duration_ms: 149.4228
+  type: 'test'
+  ...
+# Subtest: approval queue issues distinct RTC identities and refreshes the formal token
+ok 17 - approval queue issues distinct RTC identities and refreshes the formal token
+  ---
+  duration_ms: 61.2807
+  type: 'test'
+  ...
+# Subtest: cancelling a join releases the seat and RTC grant in either approval order
+    # Subtest: cancel wins the room lock
+    ok 1 - cancel wins the room lock
+      ---
+      duration_ms: 5.5712
+      type: 'test'
+      ...
+    # Subtest: approval wins the room lock
+    ok 2 - approval wins the room lock
+      ---
+      duration_ms: 4.9756
+      type: 'test'
+      ...
+    1..2
+ok 18 - cancelling a join releases the seat and RTC grant in either approval order
+  ---
+  duration_ms: 11.2706
+  type: 'test'
+  ...
+# Subtest: ownership transfer waits for the joining client to confirm its seat
+ok 19 - ownership transfer waits for the joining client to confirm its seat
+  ---
+  duration_ms: 11.4207
+  type: 'test'
+  ...
+# Subtest: a client receipt cancels a delayed submission and survives a lost direct admission response
+ok 20 - a client receipt cancels a delayed submission and survives a lost direct admission response
+  ---
+  duration_ms: 3.6664
+  type: 'test'
+  ...
+# Subtest: hybrid peers receive usable local bootstrap parameters for the hosting device
+ok 21 - hybrid peers receive usable local bootstrap parameters for the hosting device
+  ---
+  duration_ms: 5.2734
+  type: 'test'
+  ...
+# Subtest: approved join result is idempotently retrievable until its retention window expires
+ok 22 - approved join result is idempotently retrievable until its retention window expires
+  ---
+  duration_ms: 47.6064
+  type: 'test'
+  ...
+# Subtest: authenticated polling slides session expiry while an idle session still expires
+ok 23 - authenticated polling slides session expiry while an idle session still expires
+  ---
+  duration_ms: 4666.7459
+  type: 'test'
+  ...
+# Subtest: ended rooms and terminal queues are released after notification retention
+ok 24 - ended rooms and terminal queues are released after notification retention
+  ---
+  duration_ms: 9.9208
+  type: 'test'
+  ...
+# Subtest: fifty visible members are admitted atomically and the fifty-first is rejected
+ok 25 - fifty visible members are admitted atomically and the fifty-first is rejected
+  ---
+  duration_ms: 700.0732
+  type: 'test'
+  ...
+# Subtest: owner removal and disband invoke RTC ban hooks and invalidate bearer access
+ok 26 - owner removal and disband invoke RTC ban hooks and invalidate bearer access
+  ---
+  duration_ms: 75.4029
+  type: 'test'
+  ...
+# Subtest: owner leave requires transfer or disband and transfer+leave is atomic
+ok 27 - owner leave requires transfer or disband and transfer+leave is atomic
+  ---
+  duration_ms: 15.7313
+  type: 'test'
+  ...
+# Subtest: sixty-second reservation resumes with a fresh RTC token while owner expiry ends the room
+ok 28 - sixty-second reservation resumes with a fresh RTC token while owner expiry ends the room
+  ---
+  duration_ms: 170.9938
+  type: 'test'
+  ...
+# Subtest: all owner management endpoints strictly require integer expectedRevision CAS
+ok 29 - all owner management endpoints strictly require integer expectedRevision CAS
+  ---
+  duration_ms: 261.2915
+  type: 'test'
+  ...
+# Subtest: event mailbox still resyncs after the bounded window without media signaling
+ok 30 - event mailbox still resyncs after the bounded window without media signaling
+  ---
+  duration_ms: 3648.7664
+  type: 'test'
+  ...
+# Subtest: cleartext HTTP refuses non-loopback host at both creation and listen() while loopback works
+ok 31 - cleartext HTTP refuses non-loopback host at both creation and listen() while loopback works
+  ---
+  duration_ms: 1.406
+  type: 'test'
+  ...
+# Subtest: HYBRID mode enforces 4-seat hard cap, rejects HYBRID endpoints on NETWORK rooms, and isolates localCode
+ok 32 - HYBRID mode enforces 4-seat hard cap, rejects HYBRID endpoints on NETWORK rooms, and isolates localCode
+  ---
+  duration_ms: 62.651
+  type: 'test'
+  ...
+# Subtest: HYBRID roles, rider/private channels, channel-scoped RTC rooms, and multi-room BanRoomUser work atomically
+ok 33 - HYBRID roles, rider/private channels, channel-scoped RTC rooms, and multi-room BanRoomUser work atomically
+  ---
+  duration_ms: 202.7364
+  type: 'test'
+  ...
+# Subtest: HYBRID whole-group LOCAL -> CLOUD fallback, cooldown, all-peer proximity auto-recovery, and MANUAL_CLOUD lock
+ok 34 - HYBRID whole-group LOCAL -> CLOUD fallback, cooldown, all-peer proximity auto-recovery, and MANUAL_CLOUD lock
+  ---
+  duration_ms: 265.0895
+  type: 'test'
+  ...
+# Subtest: HYBRID host disconnect timeout automatically switches whole room to CLOUD
+ok 35 - HYBRID host disconnect timeout automatically switches whole room to CLOUD
+  ---
+  duration_ms: 31.6375
+  type: 'test'
+  ...
+# Subtest: OpenAPI revocation fails closed when disabled or failing and never silently skips
+ok 36 - OpenAPI revocation fails closed when disabled or failing and never silently skips
+  ---
+  duration_ms: 79.8155
+  type: 'test'
+  ...
+# Subtest: HYBRID channel switch, private close, and CLOUD -> LOCAL enforce server-side old token rejection and clean re-entry
+ok 37 - HYBRID channel switch, private close, and CLOUD -> LOCAL enforce server-side old token rejection and clean re-entry
+  ---
+  duration_ms: 136.6237
+  type: 'test'
+  ...
+# Subtest: HYBRID backoff reliably escalates 15s -> 30s -> 60s across rapid flaps even with ready reports and resets only after sustained stability
+ok 38 - HYBRID backoff reliably escalates 15s -> 30s -> 60s across rapid flaps even with ready reports and resets only after sustained stability
+  ---
+  duration_ms: 574.6121
+  type: 'test'
+  ...
+# Subtest: sweep() ADMITTED -> RESERVED awaits OpenAPI BanRoomUser fail-closed (delay & 500), rejects old token before commit, and /resume unbans via UpdateBanRoomUserRule
+ok 39 - sweep() ADMITTED -> RESERVED awaits OpenAPI BanRoomUser fail-closed (delay & 500), rejects old token before commit, and /resume unbans via UpdateBanRoomUserRule
+  ---
+  duration_ms: 93.8434
+  type: 'test'
+  ...
+# Subtest: sweep() non-owner RESERVED recovery expiry awaits OpenAPI BanRoomUser fail-closed (delay & 500) and blocks expired /resume
+ok 40 - sweep() non-owner RESERVED recovery expiry awaits OpenAPI BanRoomUser fail-closed (delay & 500) and blocks expired /resume
+  ---
+  duration_ms: 168.2023
+  type: 'test'
+  ...
+# Subtest: sweep() owner RESERVED recovery expiry awaits room-level BanRoomUser fail-closed (delay & 500) before ending room
+ok 41 - sweep() owner RESERVED recovery expiry awaits room-level BanRoomUser fail-closed (delay & 500) before ending room
+  ---
+  duration_ms: 203.1649
+  type: 'test'
+  ...
+# Subtest: HYBRID 50m RSSI margin (-75 dBm) and silent preconnect failure/timeout back off without interrupting CLOUD RTC
+ok 42 - HYBRID 50m RSSI margin (-75 dBm) and silent preconnect failure/timeout back off without interrupting CLOUD RTC
+  ---
+  duration_ms: 248.7356
+  type: 'test'
+  ...
+# Subtest: HYBRID member removal during PRECONNECTING aborts preconnect and rotates Route A credentials without touching CLOUD RTC
+ok 43 - HYBRID member removal during PRECONNECTING aborts preconnect and rotates Route A credentials without touching CLOUD RTC
+  ---
+  duration_ms: 124.3224
+  type: 'test'
+  ...
+# Subtest: HYBRID non-host member removal during LOCAL rotates epoch, localCode, and Route A credentials without issuing RTC or logging secrets
+ok 44 - HYBRID non-host member removal during LOCAL rotates epoch, localCode, and Route A credentials without issuing RTC or logging secrets
+  ---
+  duration_ms: 60.8768
+  type: 'test'
+  ...
+# Subtest: HYBRID BLE-only fallback (localRssiDbm = null) enforces cooldown, 12s stability window, and PRECONNECTING control-ready handover
+ok 45 - HYBRID BLE-only fallback (localRssiDbm = null) enforces cooldown, 12s stability window, and PRECONNECTING control-ready handover
+  ---
+  duration_ms: 139.4616
+  type: 'test'
+  ...
+# Subtest: RTC admin enforces request/body timeout and releases per-room lock on stalled OpenAPI
+ok 46 - RTC admin enforces request/body timeout and releases per-room lock on stalled OpenAPI
+  ---
+  duration_ms: 139.1745
+  type: 'test'
+  ...
+# Subtest: HYBRID CLOUD -> LOCAL partial channel revocation failure blocks re-issuance on banned channel and re-enters cleanly
+ok 47 - HYBRID CLOUD -> LOCAL partial channel revocation failure blocks re-issuance on banned channel and re-enters cleanly
+  ---
+  duration_ms: 183.5891
+  type: 'test'
+  ...
+# Subtest: HYBRID auto-recovery PRECONNECTING partial revocation failure completes on retry and rotates cleanly on preconnect abort
+ok 48 - HYBRID auto-recovery PRECONNECTING partial revocation failure completes on retry and rotates cleanly on preconnect abort
+  ---
+  duration_ms: 310.471
+  type: 'test'
+  ...
+# Subtest: HYBRID closePrivate partial failure blocks banned private room re-issue without blocking PUBLIC members
+ok 49 - HYBRID closePrivate partial failure blocks banned private room re-issue without blocking PUBLIC members
+  ---
+  duration_ms: 434.6255
+  type: 'test'
+  ...
+# Subtest: sweep completes timed-out PRECONNECTING handover when partial revocation already started and allControlReady is true
+ok 50 - sweep completes timed-out PRECONNECTING handover when partial revocation already started and allControlReady is true
+  ---
+  duration_ms: 144.4827
+  type: 'test'
+  ...
+# Subtest: interleaved remove, ownership transfer, leave, and host reassignment recover cleanly after partial EPOCH revocation
+ok 51 - interleaved remove, ownership transfer, leave, and host reassignment recover cleanly after partial EPOCH revocation
+  ---
+  duration_ms: 404.8228
+  type: 'test'
+  ...
+# Subtest: timed-out BanRoomUser after RTC applied ban blocks re-issuance on single/first channel and recovers idempotently
+ok 52 - timed-out BanRoomUser after RTC applied ban blocks re-issuance on single/first channel and recovers idempotently
+  ---
+  duration_ms: 449.2655
+  type: 'test'
+  ...
+# Subtest: MANUAL_CLOUD -> MANUAL_LOCAL partial failure recovers via background sweep without owner retrying switch
+ok 53 - MANUAL_CLOUD -> MANUAL_LOCAL partial failure recovers via background sweep without owner retrying switch
+  ---
+  duration_ms: 169.3297
+  type: 'test'
+  ...
+# Subtest: partial endRoom takes precedence over transport switches, keeps switchTransport atomic, and completes via sweep
+ok 54 - partial endRoom takes precedence over transport switches, keeps switchTransport atomic, and completes via sweep
+  ---
+  duration_ms: 157.0699
+  type: 'test'
+  ...
+# Subtest: polling and token refresh do not amplify room-lock OpenAPI waits and concurrent sweeps coalesce per room
+ok 55 - polling and token refresh do not amplify room-lock OpenAPI waits and concurrent sweeps coalesce per room
+  ---
+  duration_ms: 188.3941
+  type: 'test'
+  ...
+# Subtest: PRECONNECT_LOCAL recovery never switches to hostless LOCAL when owner/host becomes RESERVED
+ok 56 - PRECONNECT_LOCAL recovery never switches to hostless LOCAL when owner/host becomes RESERVED
+  ---
+  duration_ms: 411.4552
+  type: 'test'
+  ...
+# Subtest: approved join receipt replay filters revoked or stale RTC credentials across poll and resubmission
+ok 57 - approved join receipt replay filters revoked or stale RTC credentials across poll and resubmission
+  ---
+  duration_ms: 615.3267
+  type: 'test'
+  ...
+# Subtest: host-reassignment local-status reports and pending private disconnect revocations obey unified backoff and scheduling
+ok 58 - host-reassignment local-status reports and pending private disconnect revocations obey unified backoff and scheduling
+  ---
+  duration_ms: 258.4728
+  type: 'test'
+  ...
+1..58
+# tests 60
+# suites 0
+# pass 60
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16502.3873
+
+--- result ---
+FinishedAt: 2026-12-26T17:01:19+08:00
+ExitCode: 0
