@@ -6,7 +6,7 @@
 - 批次目标：整理 R5 群组预览（`2.3.0-r5.preview.11`）验证记录，补齐缺失的可复现验证命令与证据。
 - 集成基线：`main` @ `ee3333f`（群组预览身份取自 `version.properties`：`2.3.0-r5.preview.11` / `versionCode = 17` / Source `03b5fcfea465c3e49c4a63c4735dd26509d89001`）
 - 收口条件：三个任务全部 `PASS`；Coordinator 合并前统一重跑受影响端全量验证；证据全部位于仓库内且可复现；不修改业务代码/构建/版本文件；物理设备门禁继续明确标注 `NOT RUN`。
-- 批次状态：已拆单，待派发
+- 批次状态：01、02 已验收并合并；03 进行中
 
 ## 本机环境
 - Node `v22.23.2`（满足 `>= 22`）
@@ -17,9 +17,9 @@
 ## 任务总览
 | 任务ID | 分支 / Worktree | 依赖 | 状态 |
 | --- | --- | --- | --- |
-| R5-VERIFY-01 | `codex/r5-verify-01-android`（Worktree 派发时创建） | 无 | 待派发 |
-| R5-VERIFY-02 | `codex/r5-verify-02-cloud`（Worktree 派发时创建） | 无 | 待派发 |
-| R5-VERIFY-03 | `codex/r5-verify-03-doc`（Worktree 派发时创建） | 01、02 | 待派发 |
+| R5-VERIFY-01 | `codex/r5-verify-01-android`（已合并 `463eaa7`） | 无 | 已验收 / 已合并 |
+| R5-VERIFY-02 | `codex/r5-verify-02-cloud`（已合并 `be2ed15`） | 无 | 已验收 / 已合并 |
+| R5-VERIFY-03 | `codex/r5-verify-03-doc`（Worker `Aristotle`） | 01、02 | 进行中 |
 
 ## 依赖与串行约束
 - `R5-VERIFY-01` 与 `R5-VERIFY-02` 可并行：Allowlist 互不相交，仅各自写入证据子目录，不修改源码、构建配置或治理文件。
