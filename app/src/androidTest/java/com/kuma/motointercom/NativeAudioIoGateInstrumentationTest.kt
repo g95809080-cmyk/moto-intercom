@@ -159,7 +159,7 @@ class NativeAudioIoGateInstrumentationTest {
                     blocked.countDown()
                     release.await(5, TimeUnit.SECONDS)
                 }
-                for (index in 0 until frame.capacity()) frame.put(index, 32)
+                fillTone(frame)
                 capture.onAudioDataRecorded(format, channels, rate, frame)
                 if (pausedFrame && (0 until frame.capacity()).all { frame.get(it) == 0.toByte() }) {
                     rejectedOldFrame.countDown()
@@ -353,11 +353,15 @@ class NativeAudioIoGateInstrumentationTest {
         val callback = record.javaClass.getField("motoCaptureCallback")
         val capture = callback.get(record) as AudioRecordDataCallback
         callback.set(record, AudioRecordDataCallback { format, channels, rate, frame ->
-            for (index in 0 until frame.capacity() / 2) {
-                val sample = if (index % 16 < 8) 8192 else -8192
-                frame.put(index * 2, sample.toByte()); frame.put(index * 2 + 1, (sample shr 8).toByte())
-            }
+            fillTone(frame)
             capture.onAudioDataRecorded(format, channels, rate, frame)
         })
+    }
+
+    private fun fillTone(frame: ByteBuffer) {
+        for (index in 0 until frame.capacity() / 2) {
+            val sample = if (index % 16 < 8) 8192 else -8192
+            frame.put(index * 2, sample.toByte()); frame.put(index * 2 + 1, (sample shr 8).toByte())
+        }
     }
 }
