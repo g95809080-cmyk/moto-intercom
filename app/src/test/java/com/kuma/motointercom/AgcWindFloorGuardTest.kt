@@ -132,6 +132,113 @@ class AgcWindFloorGuardTest {
         assertTrue("neutral evidence left gain stuck at ${guard.currentGain}", guard.currentGain > 0.99)
     }
 
+    @Test fun postVoiceAgcResidualIsAtLeastSixDbBelowR7PathWithoutTouchingVoice() {
+        val rate = 48_000
+        val revision = 73L
+        val legacyFilter = WindNoiseFilter()
+        val protectedFilter = WindNoiseFilter()
+        val legacyEvidence = VoxVoiceEvidence()
+        val protectedEvidence = VoxVoiceEvidence()
+        val legacy = AgcWindFloorGuard()
+        val protected = AgcWindFloorGuard()
+
+        repeat(100) { frame ->
+            val legacyWind = pcm(rate / 100) { offset ->
+                8_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }
+            val protectedWind = copyOf(legacyWind)
+            legacyFilter.process(legacyWind, rate, 1, revision)
+            protectedFilter.process(protectedWind, rate, 1, revision)
+            legacyEvidence.updateFrom(legacyFilter, legacyWind, rate, 1)
+            protectedEvidence.updateFrom(protectedFilter, protectedWind, rate, 1)
+            legacy.process(legacyWind, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
+            protected.process(protectedWind, protectedEvidence, rate, 1, revision, sending = true, agcEnabled = true)
+        }
+
+        val lightVoice = pcm(rate / 100) { index ->
+            380.0 * sin(2.0 * PI * 180.0 * index / rate) +
+                520.0 * sin(2.0 * PI * 360.0 * index / rate) +
+                310.0 * sin(2.0 * PI * 720.0 * index / rate)
+        }
+        val protectedVoice = copyOf(lightVoice)
+        legacyFilter.process(lightVoice, rate, 1, revision)
+        protectedFilter.process(protectedVoice, rate, 1, revision)
+        legacyEvidence.updateFrom(legacyFilter, lightVoice, rate, 1)
+        protectedEvidence.updateFrom(protectedFilter, protectedVoice, rate, 1)
+        val expectedVoice = bytes(protectedVoice)
+        protected.process(protectedVoice, protectedEvidence, rate, 1, revision, sending = true, agcEnabled = true)
+        legacy.process(lightVoice, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
+        assertArrayEquals("light voice onset inherited residual attenuation", expectedVoice, bytes(protectedVoice))
+
+        var legacySquares = 0.0
+        var protectedSquares = 0.0
+        repeat(80) { frame ->
+            val legacyWind = pcm(rate / 100) { offset ->
+                8_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }
+            val protectedWind = copyOf(legacyWind)
+            legacyFilter.process(legacyWind, rate, 1, revision)
+            protectedFilter.process(protectedWind, rate, 1, revision)
+            legacyEvidence.updateFrom(legacyFilter, legacyWind, rate, 1)
+            protectedEvidence.updateFrom(protectedFilter, protectedWind, rate, 1)
+            legacy.process(legacyWind, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
+            protected.process(protectedWind, protectedEvidence, rate, 1, revision, sending = true, agcEnabled = true)
+            if (frame >= 40) {
+                legacySquares += squareSum(legacyWind)
+                protectedSquares += squareSum(protectedWind)
+            }
+        }
+
+        val deltaDb = 10.0 * log10(protectedSquares / legacySquares)
+        assertTrue("post-voice protected residual delta=$deltaDb dB", deltaDb <= -6.0)
+        assertTrue("post-voice protected residual was hard-muted", protectedSquares > 0.0)
+        assertTrue("protected residual never reached the deeper target: ${protected.currentGain}", protected.currentGain < 0.06)
+
+        val returningLightVoice = pcm(rate / 100) { index ->
+            380.0 * sin(2.0 * PI * 180.0 * index / rate) +
+                520.0 * sin(2.0 * PI * 360.0 * index / rate) +
+                310.0 * sin(2.0 * PI * 720.0 * index / rate)
+        }
+        protectedFilter.process(returningLightVoice, rate, 1, revision)
+        protectedEvidence.updateFrom(protectedFilter, returningLightVoice, rate, 1)
+        val expectedReturningVoice = bytes(returningLightVoice)
+        protected.process(
+            returningLightVoice,
+            protectedEvidence,
+            rate,
+            1,
+            revision,
+            sending = true,
+            agcEnabled = true
+        )
+        assertArrayEquals(
+            "returning light voice did not recover from the 0.045x residual target on its first frame",
+            expectedReturningVoice,
+            bytes(returningLightVoice)
+        )
+
+        repeat(100) { frame ->
+            val revisedWind = pcm(rate / 100) { offset ->
+                8_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }
+            protectedFilter.process(revisedWind, rate, 1, revision + 1)
+            protectedEvidence.updateFrom(protectedFilter, revisedWind, rate, 1)
+            protected.process(
+                revisedWind,
+                protectedEvidence,
+                rate,
+                1,
+                revision + 1,
+                sending = true,
+                agcEnabled = true
+            )
+        }
+        assertTrue(
+            "revision reset leaked post-voice history into gain=${protected.currentGain}",
+            protected.currentGain in 0.15..0.20
+        )
+    }
+
     @Test fun bypassClosedWindowThreadAndRevisionResetAreByteExactAndIsolated() {
         val rate = 48_000
         val unavailable = VoxVoiceEvidence()
@@ -253,6 +360,9 @@ class AgcWindFloorGuardTest {
                 buffer.put(index * 2 + 1, (value shr 8).toByte())
             }
         }
+
+    private fun copyOf(buffer: ByteBuffer): ByteBuffer =
+        ByteBuffer.wrap(bytes(buffer)).order(buffer.order())
 
     private fun bytes(buffer: ByteBuffer): ByteArray = buffer.duplicate().also {
         it.limit(it.capacity())

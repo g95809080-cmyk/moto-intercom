@@ -6,8 +6,10 @@ import kotlin.math.exp
 /**
  * Frame-causal soft gain guard for residual wind immediately before WebRTC APM.
  *
- * Wind evidence lowers the residual floor smoothly, while any voice evidence restores unity gain
- * immediately. State belongs to one capture producer, format, and stream revision.
+ * Wind evidence lowers the residual floor smoothly. After confirmed voice, an enabled AGC path
+ * receives a lower residual target so its retained speech gain cannot raise the returning wind;
+ * any voice evidence still restores unity gain immediately. State belongs to one capture producer,
+ * format, and stream revision.
  */
 internal class AgcWindFloorGuard {
     private var owner: Thread? = null
@@ -15,6 +17,7 @@ internal class AgcWindFloorGuard {
     private var channelCount = 0
     private var streamRevision = Long.MIN_VALUE
     private var gain = UNITY_GAIN
+    private var voiceObserved = false
 
     internal val currentGain: Double get() = gain
 
@@ -24,7 +27,8 @@ internal class AgcWindFloorGuard {
         rate: Int,
         channels: Int,
         revision: Long,
-        sending: Boolean
+        sending: Boolean,
+        agcEnabled: Boolean = true
     ) {
         if (!sending) {
             reset()
@@ -51,6 +55,7 @@ internal class AgcWindFloorGuard {
         val voicePresent = !rejectedAsWind && evidence.hasVoiceFeatures()
         if (voicePresent) {
             // A voice onset must not inherit attenuation from the preceding wind floor.
+            voiceObserved = true
             gain = UNITY_GAIN
             return
         }
@@ -61,8 +66,13 @@ internal class AgcWindFloorGuard {
         val releaseAlpha = 1.0 - exp(-1.0 / (rate * RELEASE_TIME_SECONDS))
         val windowStart = buffer.position()
         val frames = windowBytes / frameBytes
+        val targetGain = when {
+            !windOnly -> UNITY_GAIN
+            agcEnabled && voiceObserved -> POST_VOICE_AGC_WIND_GAIN
+            else -> WIND_GAIN
+        }
         for (frame in 0 until frames) {
-            gain += ((if (windOnly) WIND_GAIN else UNITY_GAIN) - gain) *
+            gain += (targetGain - gain) *
                 (if (windOnly) attackAlpha else releaseAlpha)
             val baseSample = frame * channels
             for (channel in 0 until channels) {
@@ -84,6 +94,7 @@ internal class AgcWindFloorGuard {
 
     private fun resetState() {
         gain = UNITY_GAIN
+        voiceObserved = false
     }
 
     private fun VoxVoiceEvidence.isResidualWindWithoutVoice(): Boolean {
@@ -147,6 +158,7 @@ internal class AgcWindFloorGuard {
         const val MAX_SAMPLE_RATE = 96_000
         const val UNITY_GAIN = 1.0
         const val WIND_GAIN = 0.18
+        const val POST_VOICE_AGC_WIND_GAIN = 0.045
         const val ATTACK_TIME_SECONDS = 0.020
         const val RELEASE_TIME_SECONDS = 0.040
         const val MIN_RESIDUAL_WIND_STRENGTH = 0.18

@@ -51,7 +51,8 @@ class AgcWindInteractionInstrumentationTest {
         val productionPreFilterEnabled: Boolean,
         val voxEnabled: Boolean,
         val webrtcNs: Boolean,
-        val webrtcAgc: Boolean
+        val webrtcAgc: Boolean,
+        val agcResidualProtection: Boolean = webrtcAgc
     )
 
     private data class SegmentMetrics(
@@ -111,6 +112,7 @@ class AgcWindInteractionInstrumentationTest {
             .put("voxEnabled", scenario.voxEnabled)
             .put("webrtcNs", scenario.webrtcNs)
             .put("webrtcAgc", scenario.webrtcAgc)
+            .put("agcResidualProtection", scenario.agcResidualProtection)
             .put("inputFormat", inputFormat)
             .put("warmupSamples", warmupSamples)
             .put("rawWarmupCrc32", rawWarmupCrc32)
@@ -148,6 +150,7 @@ class AgcWindInteractionInstrumentationTest {
             Scenario("raw_ns_on_agc_off", "raw_ns_on", false, false, false, true, false),
             Scenario("raw_ns_on_agc_on", "raw_ns_on", false, false, false, true, true),
             Scenario("prod_openmic_ns_on_agc_off", "prod_openmic_ns_on", false, true, false, true, false),
+            Scenario("prod_openmic_r7_ns_on_agc_on", "prod_openmic_r7_ns_on", false, true, false, true, true, false),
             Scenario("prod_openmic_ns_on_agc_on", "prod_openmic_ns_on", false, true, false, true, true),
             Scenario("prod_vox_ns_on_agc_off", "prod_vox_ns_on", false, true, true, true, false),
             Scenario("prod_vox_ns_on_agc_on", "prod_vox_ns_on", false, true, true, true, true)
@@ -216,7 +219,35 @@ class AgcWindInteractionInstrumentationTest {
         }
 
         val rawAgcOn = results.single { it.scenario.id == "raw_ns_on_agc_on" }
+        val r7ProductionOpenMicAgcOn = results.single { it.scenario.id == "prod_openmic_r7_ns_on_agc_on" }
         val productionOpenMicAgcOn = results.single { it.scenario.id == "prod_openmic_ns_on_agc_on" }
+        val r7ToCandidateReturningReductionDb = ratioDb(
+            r7ProductionOpenMicAgcOn.decodedReturningNoise.rms,
+            productionOpenMicAgcOn.decodedReturningNoise.rms
+        )
+        assertTrue(
+            "Candidate returning noise improved only $r7ToCandidateReturningReductionDb dB over R7",
+            r7ToCandidateReturningReductionDb >= 6.0
+        )
+        val productionOpenMicAgcOff = results.single { it.scenario.id == "prod_openmic_ns_on_agc_off" }
+        val candidateOnOffLiftDb = ratioDb(
+            productionOpenMicAgcOn.decodedReturningNoise.rms,
+            productionOpenMicAgcOff.decodedReturningNoise.rms
+        )
+        val r7OnOffLiftDb = ratioDb(
+            r7ProductionOpenMicAgcOn.decodedReturningNoise.rms,
+            productionOpenMicAgcOff.decodedReturningNoise.rms
+        )
+        assertTrue(
+            "Candidate ON/OFF lift=$candidateOnOffLiftDb dB, R7=$r7OnOffLiftDb dB",
+            candidateOnOffLiftDb <= r7OnOffLiftDb - 6.0
+        )
+        assertTrue(
+            "Candidate returning P50 regressed: candidate=${productionOpenMicAgcOn.decodedReturningNoise.noiseFloorP50Dbfs}, " +
+                "R7=${r7ProductionOpenMicAgcOn.decodedReturningNoise.noiseFloorP50Dbfs}",
+            productionOpenMicAgcOn.decodedReturningNoise.noiseFloorP50Dbfs <=
+                r7ProductionOpenMicAgcOn.decodedReturningNoise.noiseFloorP50Dbfs
+        )
         val returningNoiseReductionDb = ratioDb(
             rawAgcOn.decodedReturningNoise.rms,
             productionOpenMicAgcOn.decodedReturningNoise.rms
@@ -237,6 +268,14 @@ class AgcWindInteractionInstrumentationTest {
         assertTrue(
             "Production open-mic voice became lighter by ${-productionVoiceDeltaDb} dB",
             productionVoiceDeltaDb >= -1.0
+        )
+        val candidateVoiceDeltaFromR7Db = ratioDb(
+            productionOpenMicAgcOn.decodedVoiceMix.rms,
+            r7ProductionOpenMicAgcOn.decodedVoiceMix.rms
+        )
+        assertTrue(
+            "Candidate voice became lighter than R7 by ${-candidateVoiceDeltaFromR7Db} dB",
+            candidateVoiceDeltaFromR7Db >= -1.0
         )
 
         val casesJson = JSONArray()
@@ -261,7 +300,7 @@ class AgcWindInteractionInstrumentationTest {
             offset = end
         }
         android.util.Log.i(LOG_TAG, "REPORT_END")
-        assertEquals(10, results.size)
+        assertEquals(11, results.size)
         assertEquals(5, pairComparisons.length())
     }
 
@@ -280,7 +319,9 @@ class AgcWindInteractionInstrumentationTest {
             context,
             onEngineError = { errors.offer(it) },
             initialAudioControls = controls,
-            preFilterEnabled = scenario.productionPreFilterEnabled
+            preFilterEnabled = scenario.productionPreFilterEnabled,
+            automaticGainControlEnabled = scenario.webrtcAgc,
+            agcResidualProtectionEnabled = scenario.agcResidualProtection
         )
         val receiver = RiderAudioEngine(
             context,

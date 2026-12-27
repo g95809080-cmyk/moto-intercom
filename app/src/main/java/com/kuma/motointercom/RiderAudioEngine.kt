@@ -111,7 +111,9 @@ internal class RiderAudioEngine(
     private val onDisposeFailed: (Throwable) -> Unit = {},
     private val rtc: ExecutorService = Executors.newSingleThreadExecutor(),
     private val disposePeerConnection: (PeerConnection?) -> Unit = { it?.dispose() },
-    private val preFilterEnabled: Boolean = true
+    private val preFilterEnabled: Boolean = true,
+    private val automaticGainControlEnabled: Boolean = true,
+    private val agcResidualProtectionEnabled: Boolean = automaticGainControlEnabled
 ) : RiderMediaEngine {
 
     private val appContext = context.applicationContext
@@ -600,13 +602,13 @@ internal class RiderAudioEngine(
             optional.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
             optional.add(MediaConstraints.KeyValuePair("googEchoCancellation2", "true"))
             optional.add(MediaConstraints.KeyValuePair("googNoiseSuppression", (!rnnoiseEnabled).toString()))
-            optional.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
-            optional.add(MediaConstraints.KeyValuePair("googAutoGainControl2", "true"))
+            optional.add(MediaConstraints.KeyValuePair("googAutoGainControl", automaticGainControlEnabled.toString()))
+            optional.add(MediaConstraints.KeyValuePair("googAutoGainControl2", automaticGainControlEnabled.toString()))
             optional.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
         }
 
         audioSource = factoryOrThrow().createAudioSource(constraints)
-        Log.i(TAG, "Noise reduction=${if (rnnoiseEnabled) "RNNoise" else "WebRTC"}; capture48k=${BuildConfig.RNNOISE_BETA || rnnoiseEnabled}; AEC/AGC retained")
+        Log.i(TAG, "Noise reduction=${if (rnnoiseEnabled) "RNNoise" else "WebRTC"}; capture48k=${BuildConfig.RNNOISE_BETA || rnnoiseEnabled}; AEC retained; AGC=$automaticGainControlEnabled")
         val initialApplication = synchronized(audioControlLock) {
             currentAudioControlApplicationLocked()
         }
@@ -687,7 +689,8 @@ internal class RiderAudioEngine(
                             rate = rate,
                             channels = channels,
                             revision = gateRevision,
-                            sending = true
+                            sending = true,
+                            agcEnabled = agcResidualProtectionEnabled
                         )
                     } else {
                         agcWindFloorGuard.reset()
