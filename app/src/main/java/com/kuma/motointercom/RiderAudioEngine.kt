@@ -126,6 +126,7 @@ internal class RiderAudioEngine(
     private val ioEvidence = RiderAudioIoEvidence()
     private val recordingOwner = NativeAudioProducerOwner()
     private val windNoiseFilter = WindNoiseFilter()
+    private val voxVoiceEvidence = VoxVoiceEvidence()
     private val pcmFormatLogged = AtomicBoolean(false)
     private val audioControlLock = Any()
     private var versionedAudioControls = initialAudioControls.normalized()
@@ -176,6 +177,7 @@ internal class RiderAudioEngine(
                 audioControls.voxEnabled != normalized.settings.voxEnabled) {
                 rnnoiseResetPending = true
                 windNoiseFilter.reset()
+                voxVoiceEvidence.reset()
             }
             if (
                 audioControls.voxEnabled != normalized.settings.voxEnabled ||
@@ -430,6 +432,7 @@ internal class RiderAudioEngine(
             rnnoiseSending = false
             rnnoiseProducer = null
             windNoiseFilter.reset()
+            voxVoiceEvidence.reset()
         }
         failure?.let { throw it }
     }
@@ -643,17 +646,22 @@ internal class RiderAudioEngine(
                 }
                 if (audioControls.voxEnabled) {
                     windNoiseFilter.process(buffer, rate, channels, gateRevision)
+                    voxVoiceEvidence.updateFrom(windNoiseFilter, buffer, rate, channels)
                 } else {
                     windNoiseFilter.reset()
+                    voxVoiceEvidence.reset()
                 }
                 val energy = PcmTransmitGate.approximateLevel(buffer)
-                val decision = voxGate.update(energy, now)
+                val decision = voxGate.update(energy, now, voxVoiceEvidence)
                 gateState = decision.state
                 // Controls and actual frame mutation share a lock, so an acknowledged mute
                 // cannot leak a subsequent frame through a stale queued RTC task.
                 if (closed.get() || !audioIoGate.allows(gateRevision) || effectiveTrackVolume(audioControls, decision.trackVolume) == 0.0) {
                     PcmTransmitGate.silence(buffer)
-                    if (audioControls.muted) windNoiseFilter.reset() else windNoiseFilter.resetFilterHistory()
+                    if (audioControls.muted) {
+                        windNoiseFilter.reset()
+                        voxVoiceEvidence.reset()
+                    } else windNoiseFilter.resetFilterHistory()
                     if (rnnoiseSending) rnnoise?.reset()
                     rnnoiseSending = false
                 } else if (rnnoiseEnabled) {

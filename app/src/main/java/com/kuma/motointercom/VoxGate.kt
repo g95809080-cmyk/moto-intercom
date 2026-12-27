@@ -60,6 +60,15 @@ internal class VoxGate(
 
     @Synchronized
     fun update(level: Double, nowMs: Long): Decision {
+        return updateInternal(level, nowMs, null)
+    }
+
+    @Synchronized
+    fun update(level: Double, nowMs: Long, evidence: VoxVoiceEvidence): Decision {
+        return updateInternal(level, nowMs, evidence)
+    }
+
+    private fun updateInternal(level: Double, nowMs: Long, evidence: VoxVoiceEvidence?): Decision {
         if (!enabled) return decision(State.BYPASS, changed = false)
         if (calibrationUntil == 0L) calibrationUntil = nowMs + CALIBRATION_MS
         if (lastSampleAt?.let { nowMs < it || nowMs - it > MAX_FRAME_GAP_MS } == true) {
@@ -91,7 +100,7 @@ internal class VoxGate(
                     closeThreshold = closingThreshold(openThreshold)
                 }
 
-                if (!calibrating && level >= openThreshold) {
+                if (!calibrating && level >= openThreshold && evidence.permitsVoice()) {
                     if (attackStartedAt == 0L) {
                         attackStartedAt = nowMs
                         attackMinimum = level
@@ -108,7 +117,7 @@ internal class VoxGate(
                 }
             }
             State.OPEN -> {
-                if (!background && level >= closeThreshold) {
+                if (!background && level >= closeThreshold && evidence.permitsVoice()) {
                     if (aboveCloseStartedAt == 0L) aboveCloseStartedAt = nowMs
                     if (nowMs - aboveCloseStartedAt >= ATTACK_MS) lastVoiceAt = nowMs
                 } else {
@@ -121,7 +130,7 @@ internal class VoxGate(
                 }
             }
             State.HANGOVER -> {
-                if (!background && level >= openThreshold) {
+                if (!background && level >= openThreshold && evidence.permitsVoice()) {
                     if (attackStartedAt == 0L) {
                         attackStartedAt = nowMs
                         attackMinimum = level
@@ -161,6 +170,8 @@ internal class VoxGate(
             noiseFloor = noiseFloor
         )
     }
+
+    private fun VoxVoiceEvidence?.permitsVoice(): Boolean = this == null || !rejectsAsWind()
 
     private fun learnActiveBackground(level: Double, nowMs: Long): Boolean {
         // Conservative energy evidence, not semantic VAD: a lower, stationary plateau near
