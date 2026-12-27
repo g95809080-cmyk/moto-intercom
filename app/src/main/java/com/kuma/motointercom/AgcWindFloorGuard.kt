@@ -58,10 +58,12 @@ internal class AgcWindFloorGuard {
         if (!windOnly && gain == UNITY_GAIN) return
 
         val attackAlpha = 1.0 - exp(-1.0 / (rate * ATTACK_TIME_SECONDS))
+        val releaseAlpha = 1.0 - exp(-1.0 / (rate * RELEASE_TIME_SECONDS))
         val windowStart = buffer.position()
         val frames = windowBytes / frameBytes
         for (frame in 0 until frames) {
-            if (windOnly) gain += (WIND_GAIN - gain) * attackAlpha
+            gain += ((if (windOnly) WIND_GAIN else UNITY_GAIN) - gain) *
+                (if (windOnly) attackAlpha else releaseAlpha)
             val baseSample = frame * channels
             for (channel in 0 until channels) {
                 val sampleIndex = baseSample + channel
@@ -85,23 +87,46 @@ internal class AgcWindFloorGuard {
     }
 
     private fun VoxVoiceEvidence.isResidualWindWithoutVoice(): Boolean {
-        if (!available || windStrength < MIN_RESIDUAL_WIND_STRENGTH) return false
-        val periodicVoice =
-            voicePeriodicity >= MIN_VOICE_PERIODICITY &&
-                speechBandShare >= MIN_PERIODIC_VOICE_SPEECH_SHARE
-        return !periodicVoice &&
-            lowBandShare >= MIN_RESIDUAL_LOW_BAND_SHARE &&
-            speechBandShare < MAX_RESIDUAL_SPEECH_BAND_SHARE &&
-            zeroCrossingHz < MAX_RESIDUAL_ZERO_CROSSING_HZ
+        if (!available || hasVoiceFeatures()) return false
+        val lowFrequencyResidual =
+            windStrength >= MIN_RESIDUAL_WIND_STRENGTH &&
+                lowBandShare >= MIN_RESIDUAL_LOW_BAND_SHARE &&
+                speechBandShare < MIN_BOUNDED_VOICE_SPEECH_SHARE &&
+                zeroCrossingHz < MAX_VOICED_ZERO_CROSSING_HZ
+        val aperiodicAirflow =
+            (voicePeriodicity < MIN_VOICE_PERIODICITY || isStrongHighCrossingAirflow()) &&
+                zeroCrossingHz > MAX_VOICED_ZERO_CROSSING_HZ &&
+                (windStrength >= MIN_AIRFLOW_WIND_STRENGTH ||
+                    lowBandShare >= MIN_AIRFLOW_LOW_BAND_SHARE ||
+                    spectralStability >= MIN_AIRFLOW_SPECTRAL_STABILITY)
+        return lowFrequencyResidual || aperiodicAirflow
     }
 
-    private fun VoxVoiceEvidence.hasVoiceFeatures(): Boolean =
-        available && (
-            speechBandShare >= MAX_RESIDUAL_SPEECH_BAND_SHARE ||
-                zeroCrossingHz >= MAX_RESIDUAL_ZERO_CROSSING_HZ ||
-                (voicePeriodicity >= MIN_VOICE_PERIODICITY &&
-                    speechBandShare >= MIN_PERIODIC_VOICE_SPEECH_SHARE)
-            )
+    private fun VoxVoiceEvidence.hasVoiceFeatures(): Boolean {
+        if (!available) return false
+        val periodicVoice =
+            voicePeriodicity >= MIN_VOICE_PERIODICITY &&
+                speechBandShare >= MIN_PERIODIC_VOICE_SPEECH_SHARE &&
+                !isStrongHighCrossingAirflow()
+        val boundedSpeech =
+            zeroCrossingHz in MIN_VOICED_ZERO_CROSSING_HZ..MAX_VOICED_ZERO_CROSSING_HZ &&
+                speechBandShare >= MIN_BOUNDED_VOICE_SPEECH_SHARE &&
+                !(windStrength >= STRONG_WIND_STRENGTH && lowBandShare >= STRONG_WIND_LOW_BAND_SHARE)
+        // Preserve an unvoiced consonant or high-pitched onset before periodic history exists.
+        // Sustained broadband airflow quickly becomes spectrally stable and does not satisfy this.
+        val highBandVoiceOnset =
+            zeroCrossingHz > MAX_VOICED_ZERO_CROSSING_HZ &&
+                speechBandShare >= MIN_HIGH_BAND_ONSET_SPEECH_SHARE &&
+                lowBandShare < MAX_HIGH_BAND_ONSET_LOW_SHARE &&
+                spectralStability < MAX_HIGH_BAND_ONSET_STABILITY &&
+                windStrength < MIN_RESIDUAL_WIND_STRENGTH
+        return periodicVoice || boundedSpeech || highBandVoiceOnset
+    }
+
+    private fun VoxVoiceEvidence.isStrongHighCrossingAirflow(): Boolean =
+        zeroCrossingHz > MAX_VOICED_ZERO_CROSSING_HZ &&
+            windStrength >= STRONG_WIND_STRENGTH &&
+            lowBandShare >= STRONG_WIND_LOW_BAND_SHARE
 
     private fun readSample(buffer: ByteBuffer, windowStart: Int, sampleIndex: Int): Int {
         val byteIndex = windowStart + sampleIndex * BYTES_PER_SAMPLE
@@ -123,11 +148,21 @@ internal class AgcWindFloorGuard {
         const val UNITY_GAIN = 1.0
         const val WIND_GAIN = 0.18
         const val ATTACK_TIME_SECONDS = 0.020
+        const val RELEASE_TIME_SECONDS = 0.040
         const val MIN_RESIDUAL_WIND_STRENGTH = 0.18
         const val MIN_RESIDUAL_LOW_BAND_SHARE = 0.35
-        const val MAX_RESIDUAL_SPEECH_BAND_SHARE = 0.30
-        const val MAX_RESIDUAL_ZERO_CROSSING_HZ = 700.0
+        const val MIN_AIRFLOW_WIND_STRENGTH = 0.12
+        const val MIN_AIRFLOW_LOW_BAND_SHARE = 0.20
+        const val MIN_AIRFLOW_SPECTRAL_STABILITY = 0.30
         const val MIN_VOICE_PERIODICITY = 0.65
         const val MIN_PERIODIC_VOICE_SPEECH_SHARE = 0.15
+        const val MIN_BOUNDED_VOICE_SPEECH_SHARE = 0.30
+        const val MIN_VOICED_ZERO_CROSSING_HZ = 120.0
+        const val MAX_VOICED_ZERO_CROSSING_HZ = 900.0
+        const val STRONG_WIND_STRENGTH = 0.55
+        const val STRONG_WIND_LOW_BAND_SHARE = 0.50
+        const val MIN_HIGH_BAND_ONSET_SPEECH_SHARE = 0.65
+        const val MAX_HIGH_BAND_ONSET_LOW_SHARE = 0.20
+        const val MAX_HIGH_BAND_ONSET_STABILITY = 0.30
     }
 }

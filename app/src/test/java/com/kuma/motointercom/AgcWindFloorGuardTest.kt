@@ -1,8 +1,10 @@
 package com.kuma.motointercom
 
 import java.nio.ByteBuffer
+import java.util.Random
 import java.util.concurrent.CountDownLatch
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -13,6 +15,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgcWindFloorGuardTest {
+    @Test fun turbulentWindBroadbandAirflowAndPeriodicBreathPopsStayDucked() {
+        val rate = 48_000
+        val frameSamples = rate / 100
+        val source = WindBreathSource(rate)
+        val filter = WindNoiseFilter()
+        val suppressor = BreathPopSuppressor()
+        val evidence = VoxVoiceEvidence()
+        val guard = AgcWindFloorGuard()
+        var beforeSquares = 0.0
+        var afterSquares = 0.0
+        var maxSettledGain = 0.0
+        var maxGainEvidence = ""
+
+        repeat(240) { frame ->
+            val buffer = pcm(frameSamples) { source.nextSample() }
+            filter.process(buffer, rate, 1, 41L)
+            suppressor.process(buffer, rate, 1, 41L)
+            evidence.updateFrom(filter, buffer, rate, 1)
+            if (frame >= 80) beforeSquares += squareSum(buffer)
+            guard.process(buffer, evidence, rate, 1, 41L, sending = true)
+            if (frame >= 80) {
+                afterSquares += squareSum(buffer)
+                if (guard.currentGain > maxSettledGain) {
+                    maxSettledGain = guard.currentGain
+                    maxGainEvidence = "frame=$frame low=${evidence.lowBandShare} speech=${evidence.speechBandShare} " +
+                        "period=${evidence.voicePeriodicity} stable=${evidence.spectralStability} " +
+                        "wind=${evidence.windStrength} zcr=${evidence.zeroCrossingHz}"
+                }
+            }
+        }
+
+        val attenuationDb = 10.0 * log10(afterSquares / beforeSquares)
+        assertTrue("wind+airflow+breath attenuation=$attenuationDb dB", attenuationDb <= -10.0)
+        assertTrue("periodic breath pop restored gain to $maxSettledGain ($maxGainEvidence)", maxSettledGain <= 0.30)
+        assertTrue("soft guard unexpectedly hard-muted", afterSquares > 0.0)
+    }
+
     @Test fun residualWindReceivesMoreThanTenDbSoftAttenuation() {
         val rate = 48_000
         val filter = WindNoiseFilter()
@@ -73,6 +112,24 @@ class AgcWindFloorGuardTest {
             assertTrue("voice fixture $signalIndex attenuation=$attenuationDb dB", attenuationDb >= -1.0)
             assertArrayEquals("voice fixture $signalIndex was not immediately unity-gain", expected, bytes(buffer))
         }
+    }
+
+    @Test fun unavailableEvidenceSmoothlyReleasesAPreviouslyDuckedGain() {
+        val rate = 48_000
+        val guard = trainedGuard(rate)
+        val unavailable = VoxVoiceEvidence()
+        val first = pcm(rate / 100) { 2_000.0 }
+
+        guard.process(first, unavailable, rate, 1, 19L, sending = true)
+        val firstReleasedGain = guard.currentGain
+        assertTrue("neutral frame did not begin releasing gain", firstReleasedGain > 0.25)
+        assertTrue("neutral frame jumped straight to unity", firstReleasedGain < 1.0)
+
+        repeat(20) {
+            val buffer = pcm(rate / 100) { 2_000.0 }
+            guard.process(buffer, unavailable, rate, 1, 19L, sending = true)
+        }
+        assertTrue("neutral evidence left gain stuck at ${guard.currentGain}", guard.currentGain > 0.99)
     }
 
     @Test fun bypassClosedWindowThreadAndRevisionResetAreByteExactAndIsolated() {
@@ -139,6 +196,38 @@ class AgcWindFloorGuardTest {
         }
         assertTrue(guard.currentGain < 0.25)
         return guard
+    }
+
+    private class WindBreathSource(private val rate: Int) {
+        private val windRandom = Random(20260601L)
+        private val breathRandom = Random(20260602L)
+        private var sampleIndex = 0L
+        private var windLp1 = 0.0
+        private var windLp2 = 0.0
+        private var breathLp = 0.0
+        private val windAlpha = 1.0 - exp(-2.0 * PI * 110.0 / rate)
+        private val breathAlpha = 1.0 - exp(-2.0 * PI * 140.0 / rate)
+
+        fun nextSample(): Double {
+            val t = sampleIndex++.toDouble() / rate
+            val whiteWind = windRandom.nextDouble() * 2.0 - 1.0
+            windLp1 += windAlpha * (whiteWind - windLp1)
+            windLp2 += windAlpha * (windLp1 - windLp2)
+            val gustMod = 0.80 + 0.20 * sin(2.0 * PI * 0.65 * t)
+            val wind = gustMod * (windLp2 * 8_500.0 + whiteWind * 140.0)
+
+            val cyclePosition = t % 0.40
+            val breath = if (cyclePosition < 0.06) {
+                val envelope = sin(PI * cyclePosition / 0.06)
+                val whiteBreath = breathRandom.nextDouble() * 2.0 - 1.0
+                breathLp += breathAlpha * (whiteBreath - breathLp)
+                envelope * breathLp * 6_000.0
+            } else {
+                breathLp *= 0.92
+                0.0
+            }
+            return wind + breath
+        }
     }
 
     private fun windowedVoice(rate: Int): ByteBuffer {
