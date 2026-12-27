@@ -18,7 +18,7 @@
 - 总控验证在 `ce3c19e` 上通过：Android 三组 Gradle 退出码 `0`、Node `npm test` 60/60；后续仅合并文档与证据。正式签名打包与物理设备门禁仍 `NOT RUN`。
 
 ## 进行中
-- 无。
+- `R7-OPENMIC-AGC`（常开麦前级风噪/呼吸抑制解耦 + 连续流 AGC 抗噪声回升软压制）：工作区 `../r7-openmic-agc`，基线 `cc26329`，执行中。
 
 ## 阻塞 / 待决策
 - R6 降噪第二阶段已收口：仍待决策/验证 `R6-AGC` 发现（常开麦前级滤波与 AGC 语后泵浦生产方案）、真实道路/双机/蓝牙/头盔麦听感、云端 ANS 真机 A/B、Beta 全量 Robolectric SQLite 隔离异常修复；`R6-MOTONOISE` 需真实 48 kHz 骑行实录与官方 RNNoise 训练对比后才能进入模型微调。
