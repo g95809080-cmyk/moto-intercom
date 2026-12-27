@@ -4,9 +4,11 @@ import java.nio.ByteBuffer
 import java.util.Random
 import java.util.concurrent.CountDownLatch
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,7 +22,7 @@ class WindNoiseFilterTest {
             }
             println("WIND_METRIC rate=$rate rumbleAttenuationDb=${measurement.attenuationDb} strength=${measurement.strength}")
 
-            assertTrue("rate=$rate attenuation=${measurement.attenuationDb}", measurement.attenuationDb <= -7.0)
+            assertTrue("rate=$rate attenuation=${measurement.attenuationDb}", measurement.attenuationDb <= -16.0)
             assertTrue("rate=$rate strength=${measurement.strength}", measurement.strength >= 0.55)
         }
     }
@@ -42,8 +44,8 @@ class WindNoiseFilterTest {
         println("WIND_METRIC mixed rumbleRetention=$rumbleRetention fundamental190Retention=$fundamentalRetention harmonic380Retention=$harmonicRetention")
 
         assertTrue("rumble retention=$rumbleRetention", rumbleRetention < 0.50)
-        assertTrue("low voice retention=$fundamentalRetention", fundamentalRetention > 0.55)
-        assertTrue("voice harmonic retention=$harmonicRetention", harmonicRetention > 0.78)
+        assertTrue("low voice retention=$fundamentalRetention", fundamentalRetention >= 0.866)
+        assertTrue("voice harmonic retention=$harmonicRetention", harmonicRetention >= 0.980)
     }
 
     @Test fun broadbandVoiceIsByteExactPassThrough() {
@@ -97,8 +99,9 @@ class WindNoiseFilterTest {
             filteredOpened = filteredOpened || filteredGate.update(filteredLevel, now).state == VoxGate.State.OPEN
         }
 
-        assertTrue("gust RMS was not reduced", sqrt(filteredSquares / rawSquares) < 0.58)
-        println("WIND_METRIC gustRmsRetention=${sqrt(filteredSquares / rawSquares)} rawPeak=$rawPeak filteredPeak=$filteredPeak")
+        val rmsRetention = sqrt(filteredSquares / rawSquares)
+        assertTrue("gust RMS was not reduced: $rmsRetention", rmsRetention <= 0.45)
+        println("WIND_METRIC gustRmsRetention=$rmsRetention rawPeak=$rawPeak filteredPeak=$filteredPeak")
         assertTrue("fixture must exercise a raw VOX false trigger", rawOpened)
         assertTrue("filtered gust opened VOX rawPeak=$rawPeak filteredPeak=$filteredPeak", !filteredOpened)
     }
@@ -106,12 +109,15 @@ class WindNoiseFilterTest {
     @Test fun strongRawGustQuantifiesVoxBoundary() {
         val rate = 48_000
         val filter = WindNoiseFilter()
+        val baselineFilter = BaselineWindNoiseFilter()
         val rawGate = calibratedGate()
+        val baselineGate = calibratedGate()
         val filteredGate = calibratedGate()
         val random = Random(907L)
         var gust = 0.0
-        var rawOpened = false
-        var filteredOpened = false
+        var rawOpenFrames = 0
+        var baselineOpenFrames = 0
+        var filteredOpenFrames = 0
         var rawSquares = 0.0
         var filteredSquares = 0.0
         var rawPeak = 0.0
@@ -124,20 +130,33 @@ class WindNoiseFilterTest {
             val rawLevel = PcmTransmitGate.approximateLevel(buffer)
             rawSquares += squareSum(buffer)
             rawPeak = maxOf(rawPeak, rawLevel)
-            rawOpened = rawOpened || rawGate.update(rawLevel, 1_000L + frame * 10L).state == VoxGate.State.OPEN
+            if (rawGate.update(rawLevel, 1_000L + frame * 10L).state == VoxGate.State.OPEN) rawOpenFrames++
+            val baseline = copyOf(buffer)
+            baselineFilter.process(baseline, rate)
+            if (baselineGate.update(PcmTransmitGate.approximateLevel(baseline),
+                    1_000L + frame * 10L).state == VoxGate.State.OPEN) baselineOpenFrames++
             filter.process(buffer, rate, 1)
             val filteredLevel = PcmTransmitGate.approximateLevel(buffer)
             filteredSquares += squareSum(buffer)
             filteredPeak = maxOf(filteredPeak, filteredLevel)
-            filteredOpened = filteredOpened ||
-                filteredGate.update(filteredLevel, 1_000L + frame * 10L).state == VoxGate.State.OPEN
+            if (filteredGate.update(filteredLevel, 1_000L + frame * 10L).state == VoxGate.State.OPEN) {
+                filteredOpenFrames++
+            }
         }
 
         val rmsRetention = sqrt(filteredSquares / rawSquares)
-        println("WIND_METRIC strongGustRmsRetention=$rmsRetention rawPeak=$rawPeak filteredPeak=$filteredPeak")
-        assertTrue("strong gust fixture did not trigger raw VOX", rawOpened)
-        assertTrue("strong gust attenuation=$rmsRetention", rmsRetention < 0.50)
-        assertTrue("fixture must expose the strong-wind VOX boundary", filteredOpened)
+        println(
+            "WIND_METRIC strongGustRmsRetention=$rmsRetention rawPeak=$rawPeak filteredPeak=$filteredPeak " +
+                "rawOpenFrames=$rawOpenFrames baselineOpenFrames=$baselineOpenFrames " +
+                "filteredOpenFrames=$filteredOpenFrames"
+        )
+        assertTrue("strong gust fixture did not trigger raw VOX", rawOpenFrames > 0)
+        assertTrue("strong gust attenuation=$rmsRetention", rmsRetention <= 0.40)
+        assertTrue("fixture must expose the remaining strong-wind VOX boundary", filteredOpenFrames > 0)
+        assertTrue(
+            "VOX false opens did not improve: baseline=$baselineOpenFrames filtered=$filteredOpenFrames",
+            filteredOpenFrames < baselineOpenFrames
+        )
     }
 
     @Test fun harmonicLowMaleVoiceIsProtectedAndStillOpensVox() {
@@ -173,7 +192,7 @@ class WindNoiseFilterTest {
                 "harmonic220Retention=$harmonicRetention rawOpened=$rawOpened filteredOpened=$filteredOpened"
         )
 
-        assertTrue("110 Hz fundamental retention=$fundamentalRetention", fundamentalRetention > 0.72)
+        assertTrue("110 Hz fundamental retention=$fundamentalRetention", fundamentalRetention >= 0.95)
         assertTrue("220 Hz harmonic retention=$harmonicRetention", harmonicRetention > 0.82)
         assertTrue("low male voice attenuation=$attenuationDb", attenuationDb > -2.0)
         assertTrue("raw low male voice did not open VOX", rawOpened)
@@ -402,6 +421,12 @@ class WindNoiseFilterTest {
 
     private fun bytes(buffer: ByteBuffer): ByteArray = ByteArray(buffer.capacity()) { buffer.get(it) }
 
+    private fun copyOf(buffer: ByteBuffer): ByteBuffer = ByteBuffer.allocate(buffer.capacity()).also { copy ->
+        repeat(buffer.capacity()) { index -> copy.put(index, buffer.get(index)) }
+        copy.position(buffer.position())
+        copy.limit(buffer.limit())
+    }
+
     private fun byteRange(buffer: ByteBuffer, from: Int, to: Int): ByteArray =
         buffer.duplicate().also { it.limit(it.capacity()) }.let { view ->
             ByteArray(to - from) { offset -> view.get(from + offset) }
@@ -433,4 +458,57 @@ class WindNoiseFilterTest {
 
     private data class Measurement(val attenuationDb: Double, val strength: Double)
     private data class FilteredSignal(val original: ShortArray, val filtered: ShortArray, val strength: Double)
+
+    /** Frozen 607c6af implementation used only to quantify the strong-gust regression target. */
+    private class BaselineWindNoiseFilter {
+        private var detector = 0.0
+        private var previousInput1 = 0.0
+        private var previousInput2 = 0.0
+        private var previousOutput1 = 0.0
+        private var previousOutput2 = 0.0
+        private var strength = 0.0
+
+        fun process(buffer: ByteBuffer, rate: Int) {
+            val coefficient = 1.0 - exp(-2.0 * PI * 180.0 / rate)
+            var totalEnergy = 0.0
+            var lowEnergy = 0.0
+            val samples = buffer.remaining() / 2
+            repeat(samples) { index ->
+                val value = sample(buffer, index).toDouble()
+                val low = detector + coefficient * (value - detector)
+                detector = low
+                totalEnergy += value * value
+                lowEnergy += low * low
+            }
+            if (totalEnergy <= samples) return
+            val ratio = (lowEnergy / totalEnergy).coerceIn(0.0, 1.0)
+            val target = (((ratio - 0.52) / (0.82 - 0.52)).coerceIn(0.0, 1.0)) * 0.90
+            strength += (target - strength) * if (target > strength) 1.0 else 0.10
+            if (strength < 0.01) return
+            val k = tan(PI * 130.0 / rate)
+            val norm = 1.0 / (1.0 + sqrt(2.0) * k + k * k)
+            val b0 = norm
+            val b1 = -2.0 * norm
+            val b2 = norm
+            val a1 = 2.0 * (k * k - 1.0) * norm
+            val a2 = (1.0 - sqrt(2.0) * k + k * k) * norm
+            repeat(samples) { index ->
+                val value = sample(buffer, index).toDouble()
+                val high = b0 * value + b1 * previousInput1 + b2 * previousInput2 -
+                    a1 * previousOutput1 - a2 * previousOutput2
+                previousInput2 = previousInput1
+                previousInput1 = value
+                previousOutput2 = previousOutput1
+                previousOutput1 = high
+                val output = (value + strength * (high - value)).toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                buffer.put(index * 2, output.toByte())
+                buffer.put(index * 2 + 1, (output shr 8).toByte())
+            }
+        }
+
+        private fun sample(buffer: ByteBuffer, index: Int): Short =
+            (((buffer.get(index * 2 + 1).toInt()) shl 8) or
+                (buffer.get(index * 2).toInt() and 0xff)).toShort()
+    }
 }
