@@ -43,8 +43,18 @@ class NativeNoiseGainInstrumentationTest {
         for (ns in listOf(false, true)) for (agc in listOf(false, true)) {
             val errors = LinkedBlockingQueue<Throwable>()
             val controls = VersionedAudioControls(0, AudioControlSettings(voxEnabled = false))
-            val sender = RiderAudioEngine(context, onEngineError = { errors.offer(it) }, initialAudioControls = controls)
-            val receiver = RiderAudioEngine(context, onEngineError = { errors.offer(it) }, initialAudioControls = controls)
+            val sender = RiderAudioEngine(
+                context,
+                onEngineError = { errors.offer(it) },
+                initialAudioControls = controls,
+                preFilterEnabled = false
+            )
+            val receiver = RiderAudioEngine(
+                context,
+                onEngineError = { errors.offer(it) },
+                initialAudioControls = controls,
+                preFilterEnabled = false
+            )
             val firstCapture = CountDownLatch(1)
             val releaseCapture = CountDownLatch(1)
             val sinkReady = CountDownLatch(1)

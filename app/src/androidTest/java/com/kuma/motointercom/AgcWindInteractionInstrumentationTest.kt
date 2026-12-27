@@ -48,6 +48,7 @@ class AgcWindInteractionInstrumentationTest {
         val id: String,
         val group: String,
         val preFilterWithWindAndBreath: Boolean,
+        val productionPreFilterEnabled: Boolean,
         val voxEnabled: Boolean,
         val webrtcNs: Boolean,
         val webrtcAgc: Boolean
@@ -106,6 +107,7 @@ class AgcWindInteractionInstrumentationTest {
             .put("id", scenario.id)
             .put("group", scenario.group)
             .put("preFilterWithWindAndBreath", scenario.preFilterWithWindAndBreath)
+            .put("productionPreFilterEnabled", scenario.productionPreFilterEnabled)
             .put("voxEnabled", scenario.voxEnabled)
             .put("webrtcNs", scenario.webrtcNs)
             .put("webrtcAgc", scenario.webrtcAgc)
@@ -139,14 +141,16 @@ class AgcWindInteractionInstrumentationTest {
         )
 
         val scenarios = listOf(
-            Scenario("filtered_ns_off_agc_off", "filtered_ns_off", preFilterWithWindAndBreath = true, voxEnabled = false, webrtcNs = false, webrtcAgc = false),
-            Scenario("filtered_ns_off_agc_on", "filtered_ns_off", preFilterWithWindAndBreath = true, voxEnabled = false, webrtcNs = false, webrtcAgc = true),
-            Scenario("filtered_ns_on_agc_off", "filtered_ns_on", preFilterWithWindAndBreath = true, voxEnabled = false, webrtcNs = true, webrtcAgc = false),
-            Scenario("filtered_ns_on_agc_on", "filtered_ns_on", preFilterWithWindAndBreath = true, voxEnabled = false, webrtcNs = true, webrtcAgc = true),
-            Scenario("raw_ns_on_agc_off", "raw_ns_on", preFilterWithWindAndBreath = false, voxEnabled = false, webrtcNs = true, webrtcAgc = false),
-            Scenario("raw_ns_on_agc_on", "raw_ns_on", preFilterWithWindAndBreath = false, voxEnabled = false, webrtcNs = true, webrtcAgc = true),
-            Scenario("prod_vox_ns_on_agc_off", "prod_vox_ns_on", preFilterWithWindAndBreath = false, voxEnabled = true, webrtcNs = true, webrtcAgc = false),
-            Scenario("prod_vox_ns_on_agc_on", "prod_vox_ns_on", preFilterWithWindAndBreath = false, voxEnabled = true, webrtcNs = true, webrtcAgc = true)
+            Scenario("filtered_ns_off_agc_off", "filtered_ns_off", true, false, false, false, false),
+            Scenario("filtered_ns_off_agc_on", "filtered_ns_off", true, false, false, false, true),
+            Scenario("filtered_ns_on_agc_off", "filtered_ns_on", true, false, false, true, false),
+            Scenario("filtered_ns_on_agc_on", "filtered_ns_on", true, false, false, true, true),
+            Scenario("raw_ns_on_agc_off", "raw_ns_on", false, false, false, true, false),
+            Scenario("raw_ns_on_agc_on", "raw_ns_on", false, false, false, true, true),
+            Scenario("prod_openmic_ns_on_agc_off", "prod_openmic_ns_on", false, true, false, true, false),
+            Scenario("prod_openmic_ns_on_agc_on", "prod_openmic_ns_on", false, true, false, true, true),
+            Scenario("prod_vox_ns_on_agc_off", "prod_vox_ns_on", false, true, true, true, false),
+            Scenario("prod_vox_ns_on_agc_on", "prod_vox_ns_on", false, true, true, true, true)
         )
 
         val results = scenarios.map { scenario ->
@@ -184,8 +188,17 @@ class AgcWindInteractionInstrumentationTest {
             )
         }
 
+        results.filter { !it.scenario.preFilterWithWindAndBreath && !it.scenario.productionPreFilterEnabled }
+            .forEach { rawCase ->
+                assertEquals(
+                    "Raw fixture did not remain byte-exact before APM in ${rawCase.scenario.id}",
+                    rawCase.rawWarmupCrc32,
+                    rawCase.preApmWarmupCrc32
+                )
+            }
+
         val pairComparisons = JSONArray()
-        for (group in listOf("filtered_ns_off", "filtered_ns_on", "raw_ns_on", "prod_vox_ns_on")) {
+        for (group in listOf("filtered_ns_off", "filtered_ns_on", "raw_ns_on", "prod_openmic_ns_on", "prod_vox_ns_on")) {
             val agcOff = results.single { it.scenario.group == group && !it.scenario.webrtcAgc }
             val agcOn = results.single { it.scenario.group == group && it.scenario.webrtcAgc }
             pairComparisons.put(
@@ -201,6 +214,30 @@ class AgcWindInteractionInstrumentationTest {
                     .put("returningSpeechBandLiftDb", round2(ratioDb(agcOn.decodedReturningNoise.speechBandRms, agcOff.decodedReturningNoise.speechBandRms)))
             )
         }
+
+        val rawAgcOn = results.single { it.scenario.id == "raw_ns_on_agc_on" }
+        val productionOpenMicAgcOn = results.single { it.scenario.id == "prod_openmic_ns_on_agc_on" }
+        val returningNoiseReductionDb = ratioDb(
+            rawAgcOn.decodedReturningNoise.rms,
+            productionOpenMicAgcOn.decodedReturningNoise.rms
+        )
+        assertTrue(
+            "Production open-mic returning noise reduction was $returningNoiseReductionDb dB",
+            returningNoiseReductionDb >= 6.0
+        )
+        assertTrue(
+            "Production open-mic returning SNR did not improve: raw=${rawAgcOn.decodedSnrReturningDb}, " +
+                "production=${productionOpenMicAgcOn.decodedSnrReturningDb}",
+            productionOpenMicAgcOn.decodedSnrReturningDb > rawAgcOn.decodedSnrReturningDb
+        )
+        val productionVoiceDeltaDb = ratioDb(
+            productionOpenMicAgcOn.decodedVoiceMix.rms,
+            rawAgcOn.decodedVoiceMix.rms
+        )
+        assertTrue(
+            "Production open-mic voice became lighter by ${-productionVoiceDeltaDb} dB",
+            productionVoiceDeltaDb >= -1.0
+        )
 
         val casesJson = JSONArray()
         results.forEach { casesJson.put(it.toJson()) }
@@ -224,8 +261,8 @@ class AgcWindInteractionInstrumentationTest {
             offset = end
         }
         android.util.Log.i(LOG_TAG, "REPORT_END")
-        assertEquals(8, results.size)
-        assertEquals(4, pairComparisons.length())
+        assertEquals(10, results.size)
+        assertEquals(5, pairComparisons.length())
     }
 
     private fun runScenario(context: android.content.Context, scenario: Scenario): CaseResult {
@@ -239,8 +276,18 @@ class AgcWindInteractionInstrumentationTest {
                 rnnoiseEnabled = false
             )
         )
-        val sender = RiderAudioEngine(context, onEngineError = { errors.offer(it) }, initialAudioControls = controls)
-        val receiver = RiderAudioEngine(context, onEngineError = { errors.offer(it) }, initialAudioControls = controls)
+        val sender = RiderAudioEngine(
+            context,
+            onEngineError = { errors.offer(it) },
+            initialAudioControls = controls,
+            preFilterEnabled = scenario.productionPreFilterEnabled
+        )
+        val receiver = RiderAudioEngine(
+            context,
+            onEngineError = { errors.offer(it) },
+            initialAudioControls = controls,
+            preFilterEnabled = false
+        )
 
         val firstCapture = CountDownLatch(1)
         val releaseCapture = CountDownLatch(1)
