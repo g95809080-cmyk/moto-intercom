@@ -12,6 +12,7 @@
 | 任务ID | 分支 / Worktree | 验收标准 | Allowlist | Denylist | 锁定契约 | 必跑验证 | 依赖 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | R8-AGC | codex/r8-agc / ../r8-agc | 见下 | AGC 与回环、报告，路径见下 | 其余全部 | 语音、VOX、旁路、APM、协议 | Android 两端全量及 API36 | 无 | 执行中 |
+| R8-ISOLATION | codex/r8-isolation / ../r8-isolation | 解决基线 Beta 门禁泄漏 | 仅下列非 AGC 测试夹具 | 其余全部 | 不改生产与测试环境 | Android 两端全量 | 独立 | 执行中 |
 
 ## 依赖与串行约束
 - 音频任务唯一 Owner。总控独立准备 API36 模拟器并复核旧基线、候选结果及集成门禁。设备串行使用。
@@ -37,3 +38,17 @@ Denylist（严禁触碰）:
 - .\gradlew.bat --no-daemon :app:testGroupPreviewUnitTest :app:testGroupPreviewReleaseUnitTest :app:lintGroupPreview :app:lintGroupPreviewRelease :app:assembleGroupPreview
 - .\gradlew.bat --no-daemon -PtestBuildType=groupPreview :app:assembleGroupPreviewAndroidTest
 - API36 AgcWindInteractionInstrumentationTest，既有音频集成由总控补跑。异常须如实报告。
+
+[TASK] R8-ISOLATION | 分支: codex/r8-isolation | 基线: f2fc0ec
+目标:
+- 排除阻塞本批的既有 Robolectric Beta SQLite 跨测试泄漏。本次基线 914 中 3 失败，PRAGMA journal_mode=WAL SQLITE_CANTOPEN。
+验收标准:
+- 依据可核查根因，仅修复必要测试夹具的资源所有权和生命周期，防止后台任务越过测试边界。保持全部断言及覆盖，Debug/Beta 全量通过。小范围修改，无法满足先报 BLOCKED。
+Allowlist（仅允许修改）:
+- app/src/test/java/com/kuma/motointercom/*RobolectricTest.kt、PairingRepositoryTest.kt、PairingTestFixture.kt（后两者同目录）
+Denylist（严禁触碰）:
+- 其他全部，含 AGC、生产、构建、治理、版本与测试环境。
+锁定契约:
+- 禁止换数据库模式、改环境或 Runner、吞异常、删减断言、绕过生产行为、sleep 或放宽超时。
+必跑验证:
+- 与 R8-AGC 相同的三条 Gradle 全量命令；无需使用模拟器。与音频独立，合并前总控复核组合结果。
