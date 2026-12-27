@@ -145,6 +145,7 @@ class IncomingConfirmationServiceRobolectricTest {
 }
 
 internal class IncomingConfirmationServiceFixture(val localDeviceId: String = UUID.randomUUID().toString()) : AutoCloseable {
+    private val pairingDatabase = PairingTestFixture()
     private val controller = Robolectric.buildService(IntercomService::class.java).create()
     val service = controller.get()
     val actor = field("orchestrator").get(service) as SessionOrchestrator
@@ -261,11 +262,10 @@ internal class IncomingConfirmationServiceFixture(val localDeviceId: String = UU
         val scope = field("serviceScope").get(service) as CoroutineScope
         val completed = CountDownLatch(1)
         scope.coroutineContext[Job]?.invokeOnCompletion { completed.countDown() } ?: completed.countDown()
-        controller.destroy()
-        assertTrue("Service scope did not stop", completed.await(5, TimeUnit.SECONDS))
-        val instance = PairingDatabase::class.java.getDeclaredField("instance").apply { isAccessible = true }
-        (instance.get(null) as? PairingDatabase)?.close()
-        instance.set(null, null)
+        pairingDatabase.use {
+            controller.destroy()
+            assertTrue("Service scope did not stop", completed.await(5, TimeUnit.SECONDS))
+        }
     }
 }
 
