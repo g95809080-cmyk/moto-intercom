@@ -15,7 +15,7 @@
 - 总控验证在 `ce3c19e` 上通过：Android 三组 Gradle 退出码 `0`、Node `npm test` 60/60；后续仅合并文档与证据。正式签名打包与物理设备门禁仍 `NOT RUN`。
 
 ## 进行中
-- 无进行中的 Worker。
+- `R6-VOX-V2`（多频带/周期性人声证据参与 VOX 开麦判断，降低强阵风误开麦）：工作区 `../r6-vox-v2`，基线 `e6a778e`，续派中。
 
 ## 阻塞 / 待决策
-- `R6-VOX-V2`（多频带/周期性人声证据参与 VOX 开麦判断，降低强阵风误开麦）：Worker 额度中断，工作区 `../r6-vox-v2`（基线 `e6a778e`）保留未提交半成品 `RiderAudioEngine.kt`、`VoxGate.kt`、`WindNoiseFilter.kt`、`VoxVoiceEvidence.kt`、`VoxVoiceEvidenceTest.kt`；待额度恢复后由总控续派并验收，不合并半成品。
+- 无
