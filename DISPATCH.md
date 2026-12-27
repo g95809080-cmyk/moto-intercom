@@ -6,7 +6,7 @@
 - 批次目标：R6 降噪第二阶段：建立可信离线评测、优化本地低频风噪/阵风滤波、验证云端 RTC ANS 配置
 - 集成基线：`main` @ `607c6af`
 - 收口条件：各任务按 Allowlist 交卷、Diff 审核通过、受影响端全量验证；Beta 全量既有 SQLite 隔离问题单独记录；无真机凭据的场景如实标注
-- 批次状态：执行中（第一批与 `R6-VOX-V2` 已完成；`R6-BREATH`、`R6-MOTONOISE` 并行执行）
+- 批次状态：执行中（`R6-AUDIO-BENCH`、`R6-CLOUD-ANS`、`R6-WIND-V2`、`R6-VOX-V2`、`R6-BREATH`、`R6-MOTONOISE` 已完成；`R6-AGC` 执行中）
 
 ## 任务
 | 任务ID | 分支 / Worktree | 验收标准 | Allowlist | Denylist | 锁定契约 | 必跑验证 | 依赖 | 状态 |
@@ -15,13 +15,13 @@
 | R6-CLOUD-ANS | codex/r6-cloud-ans / ../r6-cloud-ans | 见展开 | VolcGroupRtcMedia.kt、VolcGroupRtcAns*.kt、VolcGroupRtcAns*Test.kt、app/build.gradle.kts | 其余全部 | 不改场景/音频配置/协议/依赖；无密钥 | Android 主线与群组预览全量 + ANS 模式构建 | 无 | 已完成（df4f9f0） |
 | R6-WIND-V2 | codex/r6-wind-v2 / ../r6-wind-v2 | 见展开 | Wind*.kt（main/test）、RiderAudioEngine.kt、WindNoiseFilterTest.kt | 其余全部（含 VoxGate.kt） | PCM/VOX 关闭直通/状态隔离/协议不变 | Android 主线与群组预览全量 + WindNoiseFilterTest | 无（合成基线） | 已完成（e6a778e） |
 | R6-VOX-V2 | codex/r6-vox-v2 / ../r6-vox-v2 | 见展开 | Vox*.kt（main/test）、RiderAudioEngine.kt、WindNoiseFilter.kt（仅只读证据暴露） | 其余全部 | 保留无证据旧行为与 VOX 状态机契约 | Android 主线与群组预览全量 + VOX/Wind 专项 | R6-WIND-V2、R6-AUDIO-BENCH | 已完成（d4abfea） |
-| R6-BREATH | codex/r6-breath / ../r6-breath | 见展开 | Breath*.kt（main/test）、WindNoiseFilter.kt、Vox*.kt、RiderAudioEngine.kt | 其余全部（含既有测试/Gradle/版本） | PCM/VOX 禁用直通/状态隔离/协议不变 | Android 主线与群组预览全量 + Breath/Wind/Vox 专项 | R6-VOX-V2 | 执行中 |
-| R6-AGC | 待建 / 待建 | 核对 AGC 与降噪协同，量化滤波后噪声回升 | 待前序后细化 | 其余全部 | 不削弱 AEC/AGC 既有契约 | Android 全量 + 端到端对照 | R6-BREATH | 待依赖 |
-| R6-MOTONOISE | codex/r6-motonoise / ../r6-motonoise | 见展开 | tools/moto-noise/**、docs/testing/moto-noise.md | 其余全部 | 不提交音频数据/密钥/用户录音 | 离线单测可复现 | R6-AUDIO-BENCH | 执行中 |
+| R6-BREATH | codex/r6-breath / ../r6-breath | 见展开 | Breath*.kt（main/test）、WindNoiseFilter.kt、Vox*.kt、RiderAudioEngine.kt | 其余全部（含既有测试/Gradle/版本） | PCM/VOX 禁用直通/状态隔离/协议不变 | Android 主线与群组预览全量 + Breath/Wind/Vox 专项 | R6-VOX-V2 | 已完成（7b1be77） |
+| R6-AGC | codex/r6-agc / ../r6-agc | 见展开 | Agc*.kt（androidTest 可新增）、NativeNoiseGainInstrumentationTest.kt（仅帮助函数复用）、docs/testing/agc-wind-report.md | 其余全部（含 app/src/main、Gradle、版本） | 不削弱 AEC/AGC 既有契约 | assembleDebugAndroidTest + API36 实跑 | R6-BREATH | 执行中 |
+| R6-MOTONOISE | codex/r6-motonoise / ../r6-motonoise | 见展开 | tools/moto-noise/**、docs/testing/moto-noise.md | 其余全部 | 不提交音频数据/密钥/用户录音 | 离线单测可复现 | R6-AUDIO-BENCH | 已完成（05ce177） |
 
 ## 依赖与串行约束
-- 依赖关系：第一批与 `R6-VOX-V2` 已完成；当前 `R6-BREATH`（本地采集链路）与 `R6-MOTONOISE`（独立离线工具）并行；`R6-AGC` 等待 `R6-BREATH` 合并后再派。
-- 并行前提：`R6-BREATH` 独占 `RiderAudioEngine.kt`、`WindNoiseFilter.kt`、`Vox*.kt`；`R6-MOTONOISE` 仅写 `tools/moto-noise/**` 与 `docs/testing/moto-noise.md`，两者 Allowlist 不相交。
+- 依赖关系：`R6-AUDIO-BENCH` → `R6-WIND-V2` → `R6-VOX-V2` → `R6-BREATH` 已完成；`R6-MOTONOISE` 已完成；当前仅 `R6-AGC` 执行，等待设备回归与报告。
+- 并行前提：`R6-AGC` 仅写 androidTest 新文件与报告，不得改动生产采集/AGC 代码；如发现需要生产修复，必须交卷说明并等待总控重新派单。
 - 共享热点文件默认单写串行；`PROGRESS.md`、`DISPATCH.md`、`CONSTITUTION.md`、`version.properties` 严禁 Worker 修改。
 
 ## 派单展开
@@ -92,7 +92,18 @@ Denylist：其余全部（含 `app/**`、Gradle、`version.properties`、`PROGRE
 锁定契约：不修改应用源码/构建/发布配置；不提交音频或个人信息；工具只写显式输出/缓存目录。
 必跑验证：`cd tools/moto-noise && python -m unittest discover -s tests -t .`；用 `tools/audio-bench` 合成语料或本地已下载 RWTH 归档实跑一次并记录证据，缺失数据/网络时如实说明但离线单测必须通过。
 
-后续依赖任务（`R6-AGC` 等）在前序合并后由总控重新展开 Allowlist 与验收标准，当前不得动工。
+[TASK] R6-AGC | 分支: codex/r6-agc | 基线: 05ce177
+目标：建立可复用的 AGC 与降噪协同诊断，量化 WebRTC AGC 是否会把风噪/呼吸抑制后的残余噪声重新抬高，判断是否需要后续生产修复。
+验收标准：
+- 基于现有 `NativeNoiseGainInstrumentationTest`/`SyntheticAudioSource` 等工具，在 `androidTest` 新增确定性合成测试：同一风噪+语音输入分别经过关闭/开启 WebRTC AGC（在可行范围内控制变量）与本机采集链路，记录处理前后 RMS/SNR/噪声底或频谱代理指标，输出可复核数值；不依赖真实公网、密钥、网络或真人录音。
+- 输出 `docs/testing/agc-wind-report.md`，说明测量方法、AGC 对残余风噪的影响、与 `R6-WIND-V2`/`R6-BREATH` 的交互结论、局限和是否需要后续生产改动；不得伪造实测，测试在无设备时可编译但最终由总控在 API36 模拟器补跑并记录。
+- 不改生产 `app/src/main/**` 代码、构建、版本、协议或既有断言；若测试环境无法支持 AGC 变量隔离，必须如实说明并保留可复现结论，不通过降低断言或跳过测试让门禁变绿。
+Allowlist：`app/src/androidTest/java/com/kuma/motointercom/Agc*.kt`（可新增）、`app/src/androidTest/java/com/kuma/motointercom/NativeNoiseGainInstrumentationTest.kt`（仅提取复用帮助函数时）、`docs/testing/agc-wind-report.md`
+Denylist：其余全部（含 `app/src/main/**`、`app/src/test/**`、Gradle、`version.properties`、`PROGRESS.md`、`DISPATCH.md`、云端、iOS、依赖）
+锁定契约：不改变 AEC/AGC/NS、采集时序、协议和既有测试语义；不输出密钥、设备标识或个人音频。
+必跑验证：`.\gradlew.bat --no-daemon assembleDebugAndroidTest`；API36 模拟器可运行时实跑新测试并保存输出证据；若设备不可用则交卷说明，由总控补跑。
+
+后续任务（如需生产修复）在前序验收后由总控重新展开 Allowlist 与验收标准，当前不得动工。
 
 ## 批次收口清单
 - [ ] 全部任务验收通过
