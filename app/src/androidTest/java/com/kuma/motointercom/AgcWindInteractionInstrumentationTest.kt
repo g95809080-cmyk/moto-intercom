@@ -221,6 +221,21 @@ class AgcWindInteractionInstrumentationTest {
         val rawAgcOn = results.single { it.scenario.id == "raw_ns_on_agc_on" }
         val r7ProductionOpenMicAgcOn = results.single { it.scenario.id == "prod_openmic_r7_ns_on_agc_on" }
         val productionOpenMicAgcOn = results.single { it.scenario.id == "prod_openmic_ns_on_agc_on" }
+        assertEquals(
+            "Open-mic AGC ON changed the wind-only pre-APM warmup before speech",
+            r7ProductionOpenMicAgcOn.preApmWarmupCrc32,
+            productionOpenMicAgcOn.preApmWarmupCrc32
+        )
+        assertEquals(
+            "Open-mic AGC ON changed the pre-speech wind level",
+            r7ProductionOpenMicAgcOn.preApmInitialNoise.rms,
+            productionOpenMicAgcOn.preApmInitialNoise.rms,
+            0.0
+        )
+        assertTrue(
+            "Returning SNR did not improve over R7",
+            productionOpenMicAgcOn.decodedSnrReturningDb > r7ProductionOpenMicAgcOn.decodedSnrReturningDb
+        )
         val r7ToCandidateReturningReductionDb = ratioDb(
             r7ProductionOpenMicAgcOn.decodedReturningNoise.rms,
             productionOpenMicAgcOn.decodedReturningNoise.rms

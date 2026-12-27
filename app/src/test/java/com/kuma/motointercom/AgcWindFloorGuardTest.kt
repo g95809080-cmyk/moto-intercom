@@ -19,6 +19,7 @@ class AgcWindFloorGuardTest {
         val rate = 48_000
         val frameSamples = rate / 100
         val source = WindBreathSource(rate)
+        val legacy = AgcWindFloorGuard()
         val filter = WindNoiseFilter()
         val suppressor = BreathPopSuppressor()
         val evidence = VoxVoiceEvidence()
@@ -28,13 +29,16 @@ class AgcWindFloorGuardTest {
         var maxSettledGain = 0.0
         var maxGainEvidence = ""
 
-        repeat(240) { frame ->
+        repeat(400) { frame ->
             val buffer = pcm(frameSamples) { source.nextSample() }
             filter.process(buffer, rate, 1, 41L)
             suppressor.process(buffer, rate, 1, 41L)
             evidence.updateFrom(filter, buffer, rate, 1)
+            val reference = copyOf(buffer)
+            legacy.process(reference, evidence, rate, 1, 41L, sending = true, agcEnabled = false)
             if (frame >= 80) beforeSquares += squareSum(buffer)
             guard.process(buffer, evidence, rate, 1, 41L, sending = true)
+            assertArrayEquals("wind-only frame $frame armed the deeper target", bytes(reference), bytes(buffer))
             if (frame >= 80) {
                 afterSquares += squareSum(buffer)
                 if (guard.currentGain > maxSettledGain) {
@@ -169,6 +173,35 @@ class AgcWindFloorGuardTest {
         protected.process(protectedVoice, protectedEvidence, rate, 1, revision, sending = true, agcEnabled = true)
         legacy.process(lightVoice, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
         assertArrayEquals("light voice onset inherited residual attenuation", expectedVoice, bytes(protectedVoice))
+
+        // One protected onset must not arm the stream. Then establish sustained voiced evidence.
+        repeat(40) { frame ->
+            val wind = pcm(rate / 100) { offset ->
+                8_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }
+            val reference = copyOf(wind)
+            legacyFilter.process(reference, rate, 1, revision)
+            protectedFilter.process(wind, rate, 1, revision)
+            legacyEvidence.updateFrom(legacyFilter, reference, rate, 1)
+            protectedEvidence.updateFrom(protectedFilter, wind, rate, 1)
+            legacy.process(reference, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
+            protected.process(wind, protectedEvidence, rate, 1, revision, sending = true)
+            assertArrayEquals("single onset armed the deeper target", bytes(reference), bytes(wind))
+        }
+        repeat(20) { frame ->
+            val voice = pcm(rate / 100) { offset ->
+                val phase = 2.0 * PI * 180.0 * (frame * rate / 100 + offset) / rate
+                380.0 * sin(phase) + 520.0 * sin(2 * phase) + 310.0 * sin(4 * phase)
+            }
+            val reference = copyOf(voice)
+            legacyFilter.process(reference, rate, 1, revision)
+            protectedFilter.process(voice, rate, 1, revision)
+            legacyEvidence.updateFrom(legacyFilter, reference, rate, 1)
+            protectedEvidence.updateFrom(protectedFilter, voice, rate, 1)
+            legacy.process(reference, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
+            protected.process(voice, protectedEvidence, rate, 1, revision, sending = true)
+            assertArrayEquals("sustained light speech changed at frame $frame", bytes(reference), bytes(voice))
+        }
 
         var legacySquares = 0.0
         var protectedSquares = 0.0

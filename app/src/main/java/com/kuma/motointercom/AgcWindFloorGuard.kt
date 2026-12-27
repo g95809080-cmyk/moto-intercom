@@ -18,6 +18,7 @@ internal class AgcWindFloorGuard {
     private var streamRevision = Long.MIN_VALUE
     private var gain = UNITY_GAIN
     private var voiceObserved = false
+    private var consecutiveVoicedSamples = 0
 
     internal val currentGain: Double get() = gain
 
@@ -51,11 +52,17 @@ internal class AgcWindFloorGuard {
             streamRevision = revision
         }
 
+        val frames = windowBytes / frameBytes
         val rejectedAsWind = evidence.rejectsAsWind()
-        val voicePresent = !rejectedAsWind && evidence.hasVoiceFeatures()
-        if (voicePresent) {
+        val voiced = !rejectedAsWind && evidence.hasVoicedSpeech()
+        if (!voiceObserved) {
+            // Count elapsed audio per channel. Even one unusually long callback cannot arm the floor.
+            val previous = consecutiveVoicedSamples
+            consecutiveVoicedSamples = if (voiced) previous + frames else 0
+            voiceObserved = previous > 0 && consecutiveVoicedSamples >= (rate * CONFIRM_VOICE_MS + 999) / 1_000
+        }
+        if (voiced || (!rejectedAsWind && evidence.hasHighBandVoiceOnset())) {
             // A voice onset must not inherit attenuation from the preceding wind floor.
-            voiceObserved = true
             gain = UNITY_GAIN
             return
         }
@@ -65,7 +72,6 @@ internal class AgcWindFloorGuard {
         val attackAlpha = 1.0 - exp(-1.0 / (rate * ATTACK_TIME_SECONDS))
         val releaseAlpha = 1.0 - exp(-1.0 / (rate * RELEASE_TIME_SECONDS))
         val windowStart = buffer.position()
-        val frames = windowBytes / frameBytes
         val targetGain = when {
             !windOnly -> UNITY_GAIN
             agcEnabled && voiceObserved -> POST_VOICE_AGC_WIND_GAIN
@@ -95,10 +101,11 @@ internal class AgcWindFloorGuard {
     private fun resetState() {
         gain = UNITY_GAIN
         voiceObserved = false
+        consecutiveVoicedSamples = 0
     }
 
     private fun VoxVoiceEvidence.isResidualWindWithoutVoice(): Boolean {
-        if (!available || hasVoiceFeatures()) return false
+        if (!available) return false
         val lowFrequencyResidual =
             windStrength >= MIN_RESIDUAL_WIND_STRENGTH &&
                 lowBandShare >= MIN_RESIDUAL_LOW_BAND_SHARE &&
@@ -113,7 +120,7 @@ internal class AgcWindFloorGuard {
         return lowFrequencyResidual || aperiodicAirflow
     }
 
-    private fun VoxVoiceEvidence.hasVoiceFeatures(): Boolean {
+    private fun VoxVoiceEvidence.hasVoicedSpeech(): Boolean {
         if (!available) return false
         val periodicVoice =
             voicePeriodicity >= MIN_VOICE_PERIODICITY &&
@@ -123,16 +130,16 @@ internal class AgcWindFloorGuard {
             zeroCrossingHz in MIN_VOICED_ZERO_CROSSING_HZ..MAX_VOICED_ZERO_CROSSING_HZ &&
                 speechBandShare >= MIN_BOUNDED_VOICE_SPEECH_SHARE &&
                 !(windStrength >= STRONG_WIND_STRENGTH && lowBandShare >= STRONG_WIND_LOW_BAND_SHARE)
-        // Preserve an unvoiced consonant or high-pitched onset before periodic history exists.
-        // Sustained broadband airflow quickly becomes spectrally stable and does not satisfy this.
-        val highBandVoiceOnset =
-            zeroCrossingHz > MAX_VOICED_ZERO_CROSSING_HZ &&
-                speechBandShare >= MIN_HIGH_BAND_ONSET_SPEECH_SHARE &&
-                lowBandShare < MAX_HIGH_BAND_ONSET_LOW_SHARE &&
-                spectralStability < MAX_HIGH_BAND_ONSET_STABILITY &&
-                windStrength < MIN_RESIDUAL_WIND_STRENGTH
-        return periodicVoice || boundedSpeech || highBandVoiceOnset
+        return periodicVoice || boundedSpeech
     }
+
+    // An unvoiced consonant is protected immediately but is weak evidence for sustained speech.
+    private fun VoxVoiceEvidence.hasHighBandVoiceOnset(): Boolean =
+        available && zeroCrossingHz > MAX_VOICED_ZERO_CROSSING_HZ &&
+            speechBandShare >= MIN_HIGH_BAND_ONSET_SPEECH_SHARE &&
+            lowBandShare < MAX_HIGH_BAND_ONSET_LOW_SHARE &&
+            spectralStability < MAX_HIGH_BAND_ONSET_STABILITY &&
+            windStrength < MIN_RESIDUAL_WIND_STRENGTH
 
     private fun VoxVoiceEvidence.isStrongHighCrossingAirflow(): Boolean =
         zeroCrossingHz > MAX_VOICED_ZERO_CROSSING_HZ &&
@@ -159,6 +166,7 @@ internal class AgcWindFloorGuard {
         const val UNITY_GAIN = 1.0
         const val WIND_GAIN = 0.18
         const val POST_VOICE_AGC_WIND_GAIN = 0.045
+        const val CONFIRM_VOICE_MS = 40
         const val ATTACK_TIME_SECONDS = 0.020
         const val RELEASE_TIME_SECONDS = 0.040
         const val MIN_RESIDUAL_WIND_STRENGTH = 0.18
