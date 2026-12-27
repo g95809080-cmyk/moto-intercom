@@ -1,4 +1,17 @@
-# R6-AGC：WebRTC AGC 与风噪/呼吸抑制协同诊断报告
+# R7-OPENMIC-AGC：常开麦残余风噪保护与 WebRTC AGC 协同报告
+
+## R7 实现与验证状态（2026-12-27）
+
+- `RiderAudioEngine` 的前级链已从 VOX 开关解耦：默认在未静音采集时始终执行 `WindNoiseFilter -> BreathPopSuppressor -> VoxVoiceEvidence`，覆盖 VOX 与常开麦；`preFilterEnabled = false` 只供受控 raw/APM 基准夹具使用。
+- 新增 `AgcWindFloorGuard`，位于上述前级链之后、RNNoise/WebRTC APM 之前。它只在实际发送态处理 `position..limit`，对纯风噪残余以 20 ms 时间常数平滑收敛到 `0.18x`（稳态约 `-14.9 dB`），检测到语音特征立即恢复 `1.0x`；静音、VOX 关门、producer/采样率/声道/revision 切换均重置历史。
+- 保留 WebRTC AEC/AGC 与 RNNoise 顺序，不关闭 AGC；因此小声语音原有约 `+9 dB` 增益契约不变。
+- JVM 定向测试已完成：覆盖残余风噪额外压制 `>=10 dB`、110 Hz 低男声/宽带/短促/混风语音 `<=1 dB` 衰减且首帧恢复、窗口边界、发送关闭、线程与 revision 隔离；既有 Wind/VOX/VoiceEvidence/Breath 测试无回归。
+- `AgcWindInteractionInstrumentationTest` 已扩展为 10 个场景，新增 `prod_openmic_ns_on` 与 `raw_ns_on` 的 AGC OFF/ON A/B，设备断言要求生产常开麦语后噪声相对 `raw_ns_on_agc_on` 至少降低 `6 dB`、语后 SNR 提升且语音段不低于 raw `-1 dB`。
+- **本次未操作已连接手机，也未生成新的 API 36 设备数据。** 下文第 2～3 节是 R6 既有诊断基线，不代表 R7 改动后的结果；R7 的 API 36 模拟器 10 场景实跑数据待总控补填。
+
+---
+
+## R6 历史诊断基线
 
 ## 结论摘要
 

@@ -110,7 +110,8 @@ internal class RiderAudioEngine(
     private val onDisposed: () -> Unit = {},
     private val onDisposeFailed: (Throwable) -> Unit = {},
     private val rtc: ExecutorService = Executors.newSingleThreadExecutor(),
-    private val disposePeerConnection: (PeerConnection?) -> Unit = { it?.dispose() }
+    private val disposePeerConnection: (PeerConnection?) -> Unit = { it?.dispose() },
+    private val preFilterEnabled: Boolean = true
 ) : RiderMediaEngine {
 
     private val appContext = context.applicationContext
@@ -128,6 +129,7 @@ internal class RiderAudioEngine(
     private val windNoiseFilter = WindNoiseFilter()
     private val breathPopSuppressor = BreathPopSuppressor()
     private val voxVoiceEvidence = VoxVoiceEvidence()
+    private val agcWindFloorGuard = AgcWindFloorGuard()
     private val pcmFormatLogged = AtomicBoolean(false)
     private val audioControlLock = Any()
     private var versionedAudioControls = initialAudioControls.normalized()
@@ -180,6 +182,7 @@ internal class RiderAudioEngine(
                 windNoiseFilter.reset()
                 breathPopSuppressor.reset()
                 voxVoiceEvidence.reset()
+                agcWindFloorGuard.reset()
             }
             if (
                 audioControls.voxEnabled != normalized.settings.voxEnabled ||
@@ -436,6 +439,7 @@ internal class RiderAudioEngine(
             windNoiseFilter.reset()
             breathPopSuppressor.reset()
             voxVoiceEvidence.reset()
+            agcWindFloorGuard.reset()
         }
         failure?.let { throw it }
     }
@@ -647,7 +651,7 @@ internal class RiderAudioEngine(
                         "RNNoise 需要 48 kHz 单声道录音；请停止摩声后切回 WebRTC 降噪。当前 rate=$rate channels=$channels bytes=${buffer.remaining()}"
                     }
                 }
-                if (audioControls.voxEnabled) {
+                if (preFilterEnabled && !audioControls.muted) {
                     windNoiseFilter.process(buffer, rate, channels, gateRevision)
                     breathPopSuppressor.process(buffer, rate, channels, gateRevision)
                     voxVoiceEvidence.updateFrom(windNoiseFilter, buffer, rate, channels)
@@ -659,10 +663,12 @@ internal class RiderAudioEngine(
                 val energy = PcmTransmitGate.approximateLevel(buffer)
                 val decision = voxGate.update(energy, now, voxVoiceEvidence)
                 gateState = decision.state
+                val sending = effectiveTrackVolume(audioControls, decision.trackVolume) > 0.0
                 // Controls and actual frame mutation share a lock, so an acknowledged mute
                 // cannot leak a subsequent frame through a stale queued RTC task.
-                if (closed.get() || !audioIoGate.allows(gateRevision) || effectiveTrackVolume(audioControls, decision.trackVolume) == 0.0) {
+                if (closed.get() || !audioIoGate.allows(gateRevision) || !sending) {
                     PcmTransmitGate.silence(buffer)
+                    agcWindFloorGuard.reset()
                     if (audioControls.muted) {
                         windNoiseFilter.reset()
                         breathPopSuppressor.reset()
@@ -673,29 +679,43 @@ internal class RiderAudioEngine(
                     }
                     if (rnnoiseSending) rnnoise?.reset()
                     rnnoiseSending = false
-                } else if (rnnoiseEnabled) {
-                    val processor = checkNotNull(rnnoise) { "RNNoise 尚未就绪" }
-                    val producer = Thread.currentThread()
-                    if (rnnoiseResetPending || rnnoiseRevision != gateRevision ||
-                        rnnoiseProducer !== producer || !rnnoiseSending) {
-                        processor.reset()
-                        rnnoiseResetPending = false
-                        rnnoiseRevision = gateRevision
-                        rnnoiseProducer = producer
+                } else {
+                    if (preFilterEnabled) {
+                        agcWindFloorGuard.process(
+                            buffer = buffer,
+                            evidence = voxVoiceEvidence,
+                            rate = rate,
+                            channels = channels,
+                            revision = gateRevision,
+                            sending = true
+                        )
+                    } else {
+                        agcWindFloorGuard.reset()
                     }
-                    val started = SystemClock.elapsedRealtimeNanos()
-                    processor.process(buffer, rate, channels)
-                    val elapsed = SystemClock.elapsedRealtimeNanos() - started
-                    rnnoiseSending = true
-                    rnnoiseFrames++
-                    rnnoiseTotalNs += elapsed
-                    rnnoiseMaxNs = maxOf(rnnoiseMaxNs, elapsed)
-                    if (elapsed > 10_000_000L) rnnoiseSlowFrames++
-                    if (rnnoiseFrames % 1_000L == 0L) {
-                        val diagnostic = "RNNoise frames=$rnnoiseFrames avgUs=${rnnoiseTotalNs / rnnoiseFrames / 1_000} maxUs=${rnnoiseMaxNs / 1_000} over10ms=$rnnoiseSlowFrames"
-                        postRuntimeMain { Log.i(TAG, diagnostic) }
+                    if (rnnoiseEnabled) {
+                        val processor = checkNotNull(rnnoise) { "RNNoise 尚未就绪" }
+                        val producer = Thread.currentThread()
+                        if (rnnoiseResetPending || rnnoiseRevision != gateRevision ||
+                            rnnoiseProducer !== producer || !rnnoiseSending) {
+                            processor.reset()
+                            rnnoiseResetPending = false
+                            rnnoiseRevision = gateRevision
+                            rnnoiseProducer = producer
+                        }
+                        val started = SystemClock.elapsedRealtimeNanos()
+                        processor.process(buffer, rate, channels)
+                        val elapsed = SystemClock.elapsedRealtimeNanos() - started
+                        rnnoiseSending = true
+                        rnnoiseFrames++
+                        rnnoiseTotalNs += elapsed
+                        rnnoiseMaxNs = maxOf(rnnoiseMaxNs, elapsed)
+                        if (elapsed > 10_000_000L) rnnoiseSlowFrames++
+                        if (rnnoiseFrames % 1_000L == 0L) {
+                            val diagnostic = "RNNoise frames=$rnnoiseFrames avgUs=${rnnoiseTotalNs / rnnoiseFrames / 1_000} maxUs=${rnnoiseMaxNs / 1_000} over10ms=$rnnoiseSlowFrames"
+                            postRuntimeMain { Log.i(TAG, diagnostic) }
+                        }
+                        if (closed.get() || !audioIoGate.allows(gateRevision)) PcmTransmitGate.silence(buffer)
                     }
-                    if (closed.get() || !audioIoGate.allows(gateRevision)) PcmTransmitGate.silence(buffer)
                 }
                 VoxSampleResult(
                     decision = decision,
