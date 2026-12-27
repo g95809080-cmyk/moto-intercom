@@ -7,7 +7,18 @@
 - 保留 WebRTC AEC/AGC 与 RNNoise 顺序，不关闭 AGC；因此小声语音原有约 `+9 dB` 增益契约不变。
 - JVM 定向测试已完成：覆盖残余风噪额外压制 `>=10 dB`、110 Hz 低男声/宽带/短促/混风语音 `<=1 dB` 衰减且首帧恢复、窗口边界、发送关闭、线程与 revision 隔离；既有 Wind/VOX/VoiceEvidence/Breath 测试无回归。
 - `AgcWindInteractionInstrumentationTest` 已扩展为 10 个场景，新增 `prod_openmic_ns_on` 与 `raw_ns_on` 的 AGC OFF/ON A/B，设备断言要求生产常开麦语后噪声相对 `raw_ns_on_agc_on` 至少降低 `6 dB`、语后 SNR 提升且语音段不低于 raw `-1 dB`。
-- **本次未操作已连接手机，也未生成新的 API 36 设备数据。** 下文第 2～3 节是 R6 既有诊断基线，不代表 R7 改动后的结果；R7 的 API 36 模拟器 10 场景实跑数据待总控补填。
+- **总控已在 Android 16 / API 36 模拟器（medium_phone）独立实跑 R7**：10 场景 `AgcWindInteractionInstrumentationTest` 通过（`1/1`），15 项既有音频集成回归通过（`15/15`）；主线 Debug 单测 `914/914`、群组预览 `321/321`、Release `1/1`，Lint 0 错误与各 APK 构建通过。实测汇总（合成夹具，非道路听感）：
+
+| 场景 | AGC | 语前噪声 (dBFS) | 语后回落噪声 (dBFS) | 语后 P50 (dBFS) | 语音混合 (dBFS) | 语后 SNR (dB) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `raw_ns_on_agc_off` | off | `-42.35` | `-60.89` | `-67.39` | `-24.04` | `36.85` |
+| `raw_ns_on_agc_on` | on | `-42.35` | `-50.80` | `-57.63` | `-17.01` | `33.79` |
+| `prod_openmic_ns_on_agc_off` | off | `-65.62` | `-88.50` | `-88.65` | `-24.40` | `64.10` |
+| `prod_openmic_ns_on_agc_on` | on | `-65.62` | `-71.40` | `-81.47` | `-17.05` | `54.35` |
+
+- AGC ON 下 `prod_openmic_ns_on` 相对 `raw_ns_on`：语前噪声 `-23.27 dB`、语后回落噪声 `-20.60 dB`、语后 P50 `-23.84 dB`、语后 SNR `+20.56 dB`，语音混合仅 `-0.04 dB`；满足 `>=6 dB` 与语音不低于 `-1 dB` 验收。
+- `prod_openmic_ns_on` 内部 AGC ON 相对 OFF 仍抬升语后噪声 `+17.10 dB`（`-88.50 -> -71.40 dBFS`），说明 `AgcWindFloorGuard` 显著压低了绝对底噪，但未消除 APM 内部 AGC 增益保持；真实头盔/道路听感及进一步 AGC 约束仍待后续验证。
+- 下文 R6 数据为历史诊断基线，不代表 R7 改动后的结果。
 
 ---
 

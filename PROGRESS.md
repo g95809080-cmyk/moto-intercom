@@ -7,6 +7,7 @@
 - 版本与发布：以 `version.properties` 与 `docs/releases/versioning.md` 为准
 
 ## 已完成批次
+- 2026-12-27 R7 常开麦与 AGC 噪声回升优化（`R7-OPENMIC-AGC`，实现 `58cd4e1` + `027addd`，合并 `c1e6c43`）：`RiderAudioEngine` 默认 `preFilterEnabled=true` 且仅 `!muted` 时即运行 `WindNoiseFilter -> BreathPopSuppressor -> VoxVoiceEvidence`（不再绑定 `voxEnabled`）；纯 APM 基准夹具显式 `preFilterEnabled=false` 保留 CRC 契约。新增零整帧延迟、无逐帧分配的 `AgcWindFloorGuard` 于 RNNoise/WebRTC APM 前，以 20 ms 平滑将纯风噪残余压至 `0.18x`、检测到人声立即恢复 `1.0x`；复审修复了高过零率非周期气流/周期呼吸爆音被误判为人声的问题，并补齐平滑恢复。API 36 模拟器实测：AGC ON 下常开麦生产路径相对 `raw_ns_on` 语后回落噪声 `-50.80 -> -71.40 dBFS`（`-20.60 dB`）、P50 `-57.63 -> -81.47 dBFS`（`-23.84 dB`）、语后 SNR `33.79 -> 54.35 dB`（`+20.56 dB`）、语音混合仅 `-0.04 dB`；`prod_openmic` 内部 AGC ON 相对 OFF 仍抬升语后噪声 `+17.10 dB`（绝对底噪已大幅压低）。总控验证：`AgcWindInteractionInstrumentationTest` 10 场景 `1/1`、既有音频集成 `15/15`、主线 Debug `914/914`、Lint/Build 通过（Beta 全量 1/914 撞既有 Robolectric SQLite 隔离异常）、群组预览 `321/321`、Release `1/1`、Lint/APK 通过；`docs/testing/agc-wind-report.md` 已补填 R7 实测。遗留：真实头盔/道路听感、APM 内部 AGC 残余泵浦 `+17.10 dB` 与 Beta SQLite 隔离异常仍待后续处理。
 - 2026-12-27 R6 降噪第二阶段 `R6-AGC`（实现 `1b07016` / 合并 `25d8d75`）：新增 `AgcWindInteractionInstrumentationTest`（4 组 8 场景合成风噪/呼吸/语音受控 A/B，真实本地 WebRTC 回环）与 `docs/testing/agc-wind-report.md`。API36 实跑：`filtered_ns_on` 语后残余风噪 AGC ON vs OFF 抬升 **+10.05 dB**（P50 +10.10 dB，语后 SNR -1.99 dB），`filtered_ns_off` 抬升 +6.58~+7.27 dB，`raw_ns_on` 语后 +9.73 dB；默认生产 VOX 路径关门期差值仅 -0.01~-0.03 dB、语音段 +8.90 dB。结论：连续流/开门拖尾期存在 AGC 语后噪声泵浦，但不应全局关 AGC；本单未改生产代码，常开麦前级滤波解耦与语后泵浦约束待后续立项与真机验证。总控验证：`assembleDebugAndroidTest` PASS、本地 API36 模拟器实跑新诊断测试 `1/1 PASS`；无回归清理。
 - 2026-12-27 R6 降噪第二阶段 `R6-BREATH`（实现 `3b0622e` / 合并 `7b1be77`）与 `R6-MOTONOISE`（`6643d58` / 合并 `05ce177`）：`BreathPopSuppressor` 在 VOX 启用路径接入风噪滤波之后、语音证据之前，基于 180/1200 Hz 三频带、低高频对比度、过零率、95/110/135/165 Hz 周期性及爆破音保护，抑制 80–120 ms 呼吸样低频气流与 20–40 ms 喷麦，1.5 ms 攻击并平滑恢复；量化：呼吸爆发 RMS `-10.78` 至 `-18.22 dB`，喷麦 `-24.55` 至 `-31.41 dB`，喷麦后紧接 110 Hz 低男声整体 `-0.28 dB`，110 Hz/低频加重男声/宽带/短促 `/p/`/混合 `/b/` 全部 `0.0 dB` 且 VOX 开麦帧不变；VOX 关闭逐字节直通与状态隔离保持。`tools/moto-noise` 新增骑行 RNNoise 数据清单、确定性 SNR/工况混合、分组切分、manifest 校验、RNNoise PCM 导出与离线评测工具（8/8 离线单测；合成语料+RWTH 归档流程实跑通过，音频/模型未入库，原生 48 kHz 实录和官方训练尚未执行）。总控验证：Python 8/8；专项 Breath 8/8、Wind/Vox 回归通过；主线 Debug 909/909、Lint/Build 通过，Beta 全量 1/909 因既有 SQLite 隔离异常失败；群组预览 321/321、Release 1/1、Lint/APK 通过；API36 模拟器音频集成 15/15。`R6-AGC` 已续派，待设备诊断。
 - 2026-12-27 R6 降噪第二阶段 `R6-VOX-V2`（实现 `ef47fe2` / 合并 `d4abfea`）：在采集链路复用只读 `WindNoiseFilter` 频带/周期性/稳定性证据与滤波后活动窗口过零率，新增无逐帧分配的 `VoxVoiceEvidence`；`VoxGate` 新增证据重载并保留 `update(level, now)` 旧行为，证据不可用/短窗/重置回退电平逻辑。量化：强阵风滤波后 VOX 误开 **114 → 0 帧**（降幅 100%，超过 ≥80% 目标），普通阵风 0 误开；110 Hz 低男声、宽带语音、短促语音、混风语音均在第 3 帧按原 `ATTACK_MS` 开麦；风噪滤波基线完全不变（70 Hz -18.1 dB、110 Hz 保留 100%、普通/强阵风 42.01%/35.36%）。总控在合并结果验证：Debug 全量 **901/901**、主线 Lint/Build 通过；Beta 全量 3/901 因既有 Robolectric SQLite 隔离异常失败；群组预览 **321/321**、Release 1/1、Lint/APK 通过；API36 模拟器音频集成 **15/15**。遗留：Beta 测试隔离问题未修；真实道路/蓝牙/强阵风听感未验证；`R6-BREATH` 与 `R6-MOTONOISE` 已继续派发。
@@ -18,7 +19,7 @@
 - 总控验证在 `ce3c19e` 上通过：Android 三组 Gradle 退出码 `0`、Node `npm test` 60/60；后续仅合并文档与证据。正式签名打包与物理设备门禁仍 `NOT RUN`。
 
 ## 进行中
-- `R7-OPENMIC-AGC`（常开麦前级风噪/呼吸抑制解耦 + 连续流 AGC 抗噪声回升软压制）：工作区 `../r7-openmic-agc`，基线 `cc26329`，执行中。
+- 无。
 
 ## 阻塞 / 待决策
-- R6 降噪第二阶段已收口：仍待决策/验证 `R6-AGC` 发现（常开麦前级滤波与 AGC 语后泵浦生产方案）、真实道路/双机/蓝牙/头盔麦听感、云端 ANS 真机 A/B、Beta 全量 Robolectric SQLite 隔离异常修复；`R6-MOTONOISE` 需真实 48 kHz 骑行实录与官方 RNNoise 训练对比后才能进入模型微调。
+- R7 已收口：真实头盔/双机/蓝牙/道路听感、APM 内部 AGC 约 `+17.1 dB` 残余泵浦的进一步约束、云端 ANS 真机 A/B、Beta 全量 Robolectric SQLite 隔离异常修复仍待后续验证/决策；`R6-MOTONOISE` 需真实 48 kHz 骑行实录与官方 RNNoise 训练对比后才能进入模型微调。
