@@ -11,9 +11,9 @@
 ## 任务
 | 任务ID | 分支 / Worktree | 验收标准 | Allowlist | Denylist | 锁定契约 | 必跑验证 | 依赖 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R6-AUDIO-BENCH | codex/r6-audio-bench / ../r6-audio-bench | 见展开 | tools/audio-bench/**、docs/testing/audio-bench.md | 其余全部 | 不改 app/构建/版本；离线单测不联网 | `cd tools/audio-bench && python -m unittest discover -s tests -t .` | 无 | 派发中 |
-| R6-CLOUD-ANS | codex/r6-cloud-ans / ../r6-cloud-ans | 见展开 | VolcGroupRtcMedia.kt、VolcGroupRtcAns*.kt、VolcGroupRtcAns*Test.kt、app/build.gradle.kts | 其余全部 | 不改场景/音频配置/协议/依赖；无密钥 | Android 主线与群组预览全量 + ANS 模式构建 | 无 | 派发中 |
-| R6-WIND-V2 | codex/r6-wind-v2 / ../r6-wind-v2 | 见展开 | Wind*.kt（main/test）、RiderAudioEngine.kt、WindNoiseFilterTest.kt | 其余全部（含 VoxGate.kt） | PCM/VOX 关闭直通/状态隔离/协议不变 | Android 主线与群组预览全量 + WindNoiseFilterTest | 无（合成基线） | 派发中 |
+| R6-AUDIO-BENCH | codex/r6-audio-bench / ../r6-audio-bench | 见展开 | tools/audio-bench/**、docs/testing/audio-bench.md | 其余全部 | 不改 app/构建/版本；离线单测不联网 | `cd tools/audio-bench && python -m unittest discover -s tests -t .` | 无 | 执行中 |
+| R6-CLOUD-ANS | codex/r6-cloud-ans / ../r6-cloud-ans | 见展开 | VolcGroupRtcMedia.kt、VolcGroupRtcAns*.kt、VolcGroupRtcAns*Test.kt、app/build.gradle.kts | 其余全部 | 不改场景/音频配置/协议/依赖；无密钥 | Android 主线与群组预览全量 + ANS 模式构建 | 无 | 执行中 |
+| R6-WIND-V2 | codex/r6-wind-v2 / ../r6-wind-v2 | 见展开 | Wind*.kt（main/test）、RiderAudioEngine.kt、WindNoiseFilterTest.kt | 其余全部（含 VoxGate.kt） | PCM/VOX 关闭直通/状态隔离/协议不变 | Android 主线与群组预览全量 + WindNoiseFilterTest | 无（合成基线） | 执行中 |
 | R6-VOX-V2 | 待建 / 待建 | 见展开 | 待前序后细化（VoxGate.kt、RiderAudioEngine.kt 等） | 其余全部 | 语音判断与 VOX 状态机不破坏既有契约 | Android 主线与群组预览全量 | R6-WIND-V2、R6-AUDIO-BENCH | 待依赖 |
 | R6-BREATH | 待建 / 待建 | 呼吸/喷麦/瞬态气流专项处理，保护短促爆破音 | 待前序后细化 | 其余全部 | 不改帧格式/协议 | Android 全量 + 专项听感证据 | R6-VOX-V2 | 待依赖 |
 | R6-AGC | 待建 / 待建 | 核对 AGC 与降噪协同，量化滤波后噪声回升 | 待前序后细化 | 其余全部 | 不削弱 AEC/AGC 既有契约 | Android 全量 + 端到端对照 | R6-BREATH | 待依赖 |
