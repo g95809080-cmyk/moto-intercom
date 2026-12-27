@@ -1029,6 +1029,7 @@ class MainActivityRobolectricTest {
     fun serviceAudioReadinessIsReplayedAndRevokedOnInterruptionAndUnbind() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
+        val pairingDatabase = PairingTestFixture()
         val serviceController = Robolectric.buildService(IntercomService::class.java).create()
         val service = serviceController.get()
         val connection = MainActivity::class.java.getDeclaredField("serviceConnection").apply {
@@ -1087,13 +1088,10 @@ class MainActivityRobolectricTest {
             val scope = admissionField(service, "serviceScope").get(service) as CoroutineScope
             val stopped = CountDownLatch(1)
             scope.coroutineContext[Job]?.invokeOnCompletion { stopped.countDown() } ?: stopped.countDown()
-            serviceController.destroy()
-            assertTrue("Service scope did not stop", stopped.await(5L, TimeUnit.SECONDS))
-            val databaseField = PairingDatabase::class.java.getDeclaredField("instance").apply {
-                isAccessible = true
+            pairingDatabase.use {
+                serviceController.destroy()
+                assertTrue("Service scope did not stop", stopped.await(5L, TimeUnit.SECONDS))
             }
-            (databaseField.get(null) as? PairingDatabase)?.close()
-            databaseField.set(null, null)
         }
     }
 
@@ -1163,7 +1161,7 @@ class MainActivityRobolectricTest {
         runtime: RuntimeSessionId = RuntimeSessionId("presence-admission-runtime"),
         block: (IntercomService, SessionOrchestrator, MainActivity, RiderPresence, ConnectionAttemptId) -> Unit
     ) {
-        val databaseField = PairingDatabase::class.java.getDeclaredField("instance").apply { isAccessible = true }
+        val pairingDatabase = PairingTestFixture()
         val controller = Robolectric.buildService(IntercomService::class.java).create()
         val service = controller.get()
         var ownership: Any? = null
@@ -1222,8 +1220,7 @@ class MainActivityRobolectricTest {
                 assertTrue("Service scope did not stop", stopped.await(5L, TimeUnit.SECONDS))
             } finally {
                 ownership?.let(LegacyRuntimeOwnership::release)
-                (databaseField.get(null) as? PairingDatabase)?.close()
-                databaseField.set(null, null)
+                pairingDatabase.close()
             }
         }
     }
