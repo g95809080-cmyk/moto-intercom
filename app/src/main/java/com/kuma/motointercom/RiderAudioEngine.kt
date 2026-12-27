@@ -125,6 +125,7 @@ internal class RiderAudioEngine(
     private val captureFailed = AtomicBoolean(false)
     private val ioEvidence = RiderAudioIoEvidence()
     private val recordingOwner = NativeAudioProducerOwner()
+    private val windNoiseFilter = WindNoiseFilter()
     private val pcmFormatLogged = AtomicBoolean(false)
     private val audioControlLock = Any()
     private var versionedAudioControls = initialAudioControls.normalized()
@@ -172,7 +173,10 @@ internal class RiderAudioEngine(
             }
             require(normalized.settings.rnnoiseEnabled == rnnoiseEnabled) { "停止摩声后再切换降噪模式" }
             if (audioControls.muted != normalized.settings.muted ||
-                audioControls.voxEnabled != normalized.settings.voxEnabled) rnnoiseResetPending = true
+                audioControls.voxEnabled != normalized.settings.voxEnabled) {
+                rnnoiseResetPending = true
+                windNoiseFilter.reset()
+            }
             if (
                 audioControls.voxEnabled != normalized.settings.voxEnabled ||
                 audioControls.voxSensitivity != normalized.settings.voxSensitivity
@@ -425,6 +429,7 @@ internal class RiderAudioEngine(
             rnnoise = null
             rnnoiseSending = false
             rnnoiseProducer = null
+            windNoiseFilter.reset()
         }
         failure?.let { throw it }
     }
@@ -622,7 +627,6 @@ internal class RiderAudioEngine(
             PcmTransmitGate.silence(buffer)
             return
         }
-        val energy = PcmTransmitGate.approximateLevel(buffer)
         val now = SystemClock.elapsedRealtime()
         val result = synchronized(audioControlLock) {
             // The owner's synchronized lifecycle cannot acknowledge replacement while this
@@ -637,12 +641,19 @@ internal class RiderAudioEngine(
                         "RNNoise 需要 48 kHz 单声道录音；请停止摩声后切回 WebRTC 降噪。当前 rate=$rate channels=$channels bytes=${buffer.remaining()}"
                     }
                 }
+                if (audioControls.voxEnabled) {
+                    windNoiseFilter.process(buffer, rate, channels, gateRevision)
+                } else {
+                    windNoiseFilter.reset()
+                }
+                val energy = PcmTransmitGate.approximateLevel(buffer)
                 val decision = voxGate.update(energy, now)
                 gateState = decision.state
                 // Controls and actual frame mutation share a lock, so an acknowledged mute
                 // cannot leak a subsequent frame through a stale queued RTC task.
                 if (closed.get() || !audioIoGate.allows(gateRevision) || effectiveTrackVolume(audioControls, decision.trackVolume) == 0.0) {
                     PcmTransmitGate.silence(buffer)
+                    if (audioControls.muted) windNoiseFilter.reset() else windNoiseFilter.resetFilterHistory()
                     if (rnnoiseSending) rnnoise?.reset()
                     rnnoiseSending = false
                 } else if (rnnoiseEnabled) {
@@ -673,11 +684,13 @@ internal class RiderAudioEngine(
                     decision = decision,
                     controls = versionedAudioControls,
                     state = effectiveVoxRuntimeState(audioControls, decision.state),
-                    trackVolume = effectiveTrackVolume(audioControls, decision.trackVolume)
+                    trackVolume = effectiveTrackVolume(audioControls, decision.trackVolume),
+                    energy = energy
                 )
             }
         }
         val decision = result.decision
+        val energy = result.energy
         if (decision.stateChanged) {
             Log.i(
                 TAG,
@@ -1281,7 +1294,8 @@ internal class RiderAudioEngine(
         val decision: VoxGate.Decision,
         val controls: VersionedAudioControls,
         val state: VoxRuntimeState,
-        val trackVolume: Double
+        val trackVolume: Double,
+        val energy: Double
     )
 
     companion object {
