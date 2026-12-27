@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import com.kuma.motointercom.BuildConfig
 import com.kuma.motointercom.AndroidIntercomAudioFocus
 import com.kuma.motointercom.AudioFocusResult
 import com.kuma.motointercom.AudioRouteSelection
@@ -361,6 +362,17 @@ internal class VolcGroupRtcMedia(
         this.engineHandler = engineHandler
         val created = checkNotNull(RTCEngine.createRTCEngine(engineConfig, engineHandler)) {
             "无法创建火山引擎 RTC 引擎"
+        }
+        try {
+            configureVolcGroupRtcAns(BuildConfig.VOLC_GROUP_RTC_ANS_MODE, created::setAnsMode)
+        } catch (failure: Exception) {
+            runCatching { RTCEngine.destroyRTCEngine() }
+                .exceptionOrNull()
+                ?.let(failure::addSuppressed)
+            runCatching(audioFocus::close)
+                .exceptionOrNull()
+                ?.let(failure::addSuppressed)
+            throw failure
         }
         engine = created
         check(created.registerAudioProcessor(remoteMuteTracker) == 0) { "无法注册远端音频处理器" }

@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.util.Locale
 
 plugins {
     id("com.android.application")
@@ -24,6 +25,15 @@ val groupPreviewVersionCode = releaseVersion.getProperty("groupPreviewVersionCod
 val groupPreviewCommit = releaseVersion.getProperty("groupPreviewCommit")
 require(groupPreviewCommit.matches(Regex("[0-9a-f]{40}")))
 require(groupPreviewVersionCode > androidVersionCode && groupPreviewVersionCode > betaVersionCode)
+val supportedVolcGroupRtcAnsModes = setOf("DISABLE", "LOW", "MEDIUM", "HIGH", "AUTOMATIC")
+val volcGroupRtcAnsMode = providers.gradleProperty("volcGroupRtcAnsMode")
+    .orElse("AUTOMATIC")
+    .get()
+    .trim()
+    .uppercase(Locale.ROOT)
+require(volcGroupRtcAnsMode in supportedVolcGroupRtcAnsModes) {
+    "volcGroupRtcAnsMode must be one of ${supportedVolcGroupRtcAnsModes.joinToString()} (was '$volcGroupRtcAnsMode')"
+}
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.isFile) {
@@ -149,6 +159,7 @@ android {
             matchingFallbacks += "debug"
             buildConfigField("String", "GROUP_CLOUD_BASE_URL", "\"https://group.toneride.top\"")
             buildConfigField("String", "GROUP_CLOUD_ALLOWED_HOSTS", "\"group.toneride.top\"")
+            buildConfigField("String", "VOLC_GROUP_RTC_ANS_MODE", "\"$volcGroupRtcAnsMode\"")
         }
         create("groupPreviewRelease") {
             initWith(getByName("release"))
@@ -160,6 +171,7 @@ android {
             matchingFallbacks += "release"
             buildConfigField("String", "GROUP_CLOUD_BASE_URL", "\"https://group.toneride.top\"")
             buildConfigField("String", "GROUP_CLOUD_ALLOWED_HOSTS", "\"group.toneride.top\"")
+            buildConfigField("String", "VOLC_GROUP_RTC_ANS_MODE", "\"$volcGroupRtcAnsMode\"")
         }
         getByName("release") {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
