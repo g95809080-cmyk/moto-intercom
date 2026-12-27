@@ -1,0 +1,9 @@
+/cache/
+/generated/
+/results/
+__pycache__/
+*.py[cod]
+*.wav
+*.zip
+*.json
+!fixtures/*.json
