@@ -13,6 +13,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | R8-AGC | codex/r8-agc / ../r8-agc | 见下 | AGC 与回环、报告，路径见下 | 其余全部 | 语音、VOX、旁路、APM、协议 | Android 两端全量及 API36 | 无 | 执行中 |
 | R8-ISOLATION | codex/r8-isolation / ../r8-isolation | 解决基线 Beta 门禁泄漏 | 仅下列非 AGC 测试夹具 | 其余全部 | 不改生产与测试环境 | Android 两端全量 | 独立 | 执行中 |
+| R8-CAPTURE | codex/r8-capture / ../r8-capture | 恢复采集验证 | NativeAudioIoGateInstrumentationTest.kt | 其余全部 | 不改断言及超时 | Android 两端全量和原生采集 | 无 | 执行中 |
 
 ## 依赖与串行约束
 - 音频任务唯一 Owner。总控独立准备 API36 模拟器并复核旧基线、候选结果及集成门禁。设备串行使用。
@@ -52,3 +53,17 @@ Denylist（严禁触碰）:
 - 禁止换数据库模式、改环境或 Runner、吞异常、删减断言、绕过生产行为、sleep 或放宽超时。
 必跑验证:
 - 与 R8-AGC 相同的三条 Gradle 全量命令；无需使用模拟器。与音频独立，合并前总控复核组合结果。
+
+[TASK] R8-CAPTURE | 分支: codex/r8-capture | 基线: e160b4d
+目标:
+- 总控 API36 同机复现旧版 R7 和 R8 的 NativeAudioIoGateInstrumentationTest:219 失败，判断非零采集探针是否被实际风噪滤波清除。
+验收标准:
+- 有证据证明属于夹具输入问题才修改，保留生产音频链，使用能通过滤波的确定性音频测试录音重启；如发现生产回归先报告。不删改断言、帧数、超时，不改环境。
+Allowlist（仅允许修改）:
+- app/src/androidTest/java/com/kuma/motointercom/NativeAudioIoGateInstrumentationTest.kt
+Denylist（严禁触碰）:
+- 其余全部，含生产与治理、构建、版本。
+锁定契约:
+- 暂停旧帧隔离与恢复真实非零 PCM，超时、帧数、原始断言不变。
+必跑验证:
+- R8-AGC 三条 Gradle 命令、API36 NativeAudioIoGateInstrumentationTest。独立任务，模拟器独占，验证后释放。
