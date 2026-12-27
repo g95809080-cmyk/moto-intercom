@@ -6,22 +6,22 @@
 - 批次目标：R6 降噪第二阶段：建立可信离线评测、优化本地低频风噪/阵风滤波、验证云端 RTC ANS 配置
 - 集成基线：`main` @ `607c6af`
 - 收口条件：各任务按 Allowlist 交卷、Diff 审核通过、受影响端全量验证；Beta 全量既有 SQLite 隔离问题单独记录；无真机凭据的场景如实标注
-- 批次状态：执行中（第一批并行）
+- 批次状态：执行中（第一批完成，`R6-VOX-V2` 执行中）
 
 ## 任务
 | 任务ID | 分支 / Worktree | 验收标准 | Allowlist | Denylist | 锁定契约 | 必跑验证 | 依赖 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R6-AUDIO-BENCH | codex/r6-audio-bench / ../r6-audio-bench | 见展开 | tools/audio-bench/**、docs/testing/audio-bench.md | 其余全部 | 不改 app/构建/版本；离线单测不联网 | `cd tools/audio-bench && python -m unittest discover -s tests -t .` | 无 | 执行中 |
-| R6-CLOUD-ANS | codex/r6-cloud-ans / ../r6-cloud-ans | 见展开 | VolcGroupRtcMedia.kt、VolcGroupRtcAns*.kt、VolcGroupRtcAns*Test.kt、app/build.gradle.kts | 其余全部 | 不改场景/音频配置/协议/依赖；无密钥 | Android 主线与群组预览全量 + ANS 模式构建 | 无 | 执行中 |
-| R6-WIND-V2 | codex/r6-wind-v2 / ../r6-wind-v2 | 见展开 | Wind*.kt（main/test）、RiderAudioEngine.kt、WindNoiseFilterTest.kt | 其余全部（含 VoxGate.kt） | PCM/VOX 关闭直通/状态隔离/协议不变 | Android 主线与群组预览全量 + WindNoiseFilterTest | 无（合成基线） | 执行中 |
-| R6-VOX-V2 | 待建 / 待建 | 见展开 | 待前序后细化（VoxGate.kt、RiderAudioEngine.kt 等） | 其余全部 | 语音判断与 VOX 状态机不破坏既有契约 | Android 主线与群组预览全量 | R6-WIND-V2、R6-AUDIO-BENCH | 待依赖 |
+| R6-AUDIO-BENCH | codex/r6-audio-bench / ../r6-audio-bench | 见展开 | tools/audio-bench/**、docs/testing/audio-bench.md | 其余全部 | 不改 app/构建/版本；离线单测不联网 | `cd tools/audio-bench && python -m unittest discover -s tests -t .` | 无 | 已完成（c00c88c） |
+| R6-CLOUD-ANS | codex/r6-cloud-ans / ../r6-cloud-ans | 见展开 | VolcGroupRtcMedia.kt、VolcGroupRtcAns*.kt、VolcGroupRtcAns*Test.kt、app/build.gradle.kts | 其余全部 | 不改场景/音频配置/协议/依赖；无密钥 | Android 主线与群组预览全量 + ANS 模式构建 | 无 | 已完成（df4f9f0） |
+| R6-WIND-V2 | codex/r6-wind-v2 / ../r6-wind-v2 | 见展开 | Wind*.kt（main/test）、RiderAudioEngine.kt、WindNoiseFilterTest.kt | 其余全部（含 VoxGate.kt） | PCM/VOX 关闭直通/状态隔离/协议不变 | Android 主线与群组预览全量 + WindNoiseFilterTest | 无（合成基线） | 已完成（e6a778e） |
+| R6-VOX-V2 | codex/r6-vox-v2 / ../r6-vox-v2 | 见展开 | Vox*.kt（main/test）、RiderAudioEngine.kt、WindNoiseFilter.kt（仅只读证据暴露） | 其余全部 | 保留无证据旧行为与 VOX 状态机契约 | Android 主线与群组预览全量 + VOX/Wind 专项 | R6-WIND-V2、R6-AUDIO-BENCH | 执行中 |
 | R6-BREATH | 待建 / 待建 | 呼吸/喷麦/瞬态气流专项处理，保护短促爆破音 | 待前序后细化 | 其余全部 | 不改帧格式/协议 | Android 全量 + 专项听感证据 | R6-VOX-V2 | 待依赖 |
 | R6-AGC | 待建 / 待建 | 核对 AGC 与降噪协同，量化滤波后噪声回升 | 待前序后细化 | 其余全部 | 不削弱 AEC/AGC 既有契约 | Android 全量 + 端到端对照 | R6-BREATH | 待依赖 |
 | R6-MOTONOISE | 待建 / 待建 | 骑行专项 RNNoise 数据与训练评估方案 | tools/moto-noise/**、docs/**（后续细化） | 其余全部 | 不提交音频数据/密钥/用户录音 | 离线训练/评测可复现 | R6-AUDIO-BENCH、R6-WIND-V2 | 规划中（P2） |
 
 ## 依赖与串行约束
-- 依赖关系：第一批 `R6-AUDIO-BENCH`、`R6-CLOUD-ANS`、`R6-WIND-V2` 并行；`R6-VOX-V2` 等待 `R6-WIND-V2` 合并（两者都需改 `RiderAudioEngine.kt`）及 `R6-AUDIO-BENCH` 基线；其后依次 `R6-BREATH`、`R6-AGC`；`R6-MOTONOISE` 可在评测基线完成后另行并行准备。
-- 并行前提：各任务 Allowlist 互不相交；本批 `app/build.gradle.kts` 仅归 `R6-CLOUD-ANS`，`RiderAudioEngine.kt` 仅归 `R6-WIND-V2`。
+- 依赖关系：第一批 `R6-AUDIO-BENCH`、`R6-CLOUD-ANS`、`R6-WIND-V2` 已完成；`R6-VOX-V2` 基于 `e6a778e` 执行中；其后依次 `R6-BREATH`、`R6-AGC`；`R6-MOTONOISE` 可在评测基线完成后另行并行准备。
+- 并行前提：当前仅 `R6-VOX-V2` 写入 `RiderAudioEngine.kt`；`app/build.gradle.kts`、`WindNoiseFilter.kt` 等热点仍需单写或显式授权，Worker 不得擅自扩大范围。
 - 共享热点文件默认单写串行；`PROGRESS.md`、`DISPATCH.md`、`CONSTITUTION.md`、`version.properties` 严禁 Worker 修改。
 
 ## 派单展开
@@ -59,7 +59,18 @@ Denylist：其余全部（含 `VoxGate.kt`、Gradle、`version.properties`、`PR
 锁定契约：PCM16/采样率/声道游标、VOX 参数和状态机、RNNoise 开关/重置、AEC/AGC、线程所有权、共享数据类与跨端协议不变。
 必跑验证：主线全量 `testDebugUnitTest testBetaUnitTest lintDebug lintBeta assembleDebug assembleDebugAndroidTest assembleBeta`；群组预览全量 `testGroupPreviewUnitTest testGroupPreviewReleaseUnitTest lintGroupPreview lintGroupPreviewRelease assembleGroupPreview` 与 `-PtestBuildType=groupPreview :app:assembleGroupPreviewAndroidTest`；`WindNoiseFilterTest` 定向实跑并输出量化对照。
 
-后续依赖任务（`R6-VOX-V2`、`R6-BREATH`、`R6-AGC`、`R6-MOTONOISE`）在前序合并后由总控重新展开 Allowlist 与验收标准，当前不得动工。
+[TASK] R6-VOX-V2 | 分支: codex/r6-vox-v2 | 基线: e6a778e
+目标：引入轻量多频带/周期性人声证据参与 VOX 开麦判断，降低强阵风误开麦，同时保护低沉男声、短促语音与原有开麦延迟。
+验收标准：
+- 在 `RiderAudioEngine` 采集链路增加无逐帧对象分配的语音证据提取（至少包含频带能量占比、过零率/频谱平稳度或周期性中的两项），传给 `VoxGate`；保留 `VoxGate.update(level, now)` 无证据旧行为与现有全部 `VoxGateTest` 语义。
+- 同一强阵风夹具下，滤波后 VOX 误开帧数相对当前 V2 的 114 帧至少下降 80%（目标 ≤23，争取 0）；普通阵风保持不误开；110 Hz 谐波低男声、宽带语音和正常短促语音保持原有 `ATTACK_MS` 内开麦，不增加整帧延迟。
+- 不允许用降低灵敏度、整段静音、吞字或改弱断言的方式达标；证据不足时必须回退旧电平判断。VOX 禁用 BYPASS/`trackVolume=1`、静音与门控、线程/revision 隔离、RNNoise 顺序及协议不变；不得引入逐帧对象分配。
+Allowlist：`app/src/main/java/com/kuma/motointercom/Vox*.kt`（可新增）、`app/src/test/java/com/kuma/motointercom/Vox*.kt`（可新增/修改）、`app/src/main/java/com/kuma/motointercom/RiderAudioEngine.kt`、`app/src/main/java/com/kuma/motointercom/WindNoiseFilter.kt`（仅如需暴露只读证据，不得改变现有滤波量化结果）
+Denylist：其余全部（含 `WindNoiseFilterTest.kt`、Gradle、`version.properties`、`PROGRESS.md`、`DISPATCH.md`、云端、iOS、依赖）
+锁定契约：PCM/VOX 关闭直通、`VoxGate.Decision` 既有字段与状态机、校准/噪声底/迟滞/灵敏度语义、RNNoise 开关/重置、AEC/AGC、协议不变；无证据调用保持原行为。
+必跑验证：`VoxGateTest` 与新增 VOX 定向测试、`WindNoiseFilterTest` 定向（确认滤波无回归）；主线全量 `testDebugUnitTest testBetaUnitTest lintDebug lintBeta assembleDebug assembleDebugAndroidTest assembleBeta`；群组预览全量 `testGroupPreviewUnitTest testGroupPreviewReleaseUnitTest lintGroupPreview lintGroupPreviewRelease assembleGroupPreview` 与 `-PtestBuildType=groupPreview :app:assembleGroupPreviewAndroidTest`；既有 Beta SQLite 隔离异常如实记录，不绕过、不改环境。总控另跑 API36 模拟器音频集成回归。
+
+后续依赖任务（`R6-BREATH`、`R6-AGC`、`R6-MOTONOISE`）在前序合并后由总控重新展开 Allowlist 与验收标准，当前不得动工。
 
 ## 批次收口清单
 - [ ] 全部任务验收通过

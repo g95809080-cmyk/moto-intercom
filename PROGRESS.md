@@ -7,6 +7,7 @@
 - 版本与发布：以 `version.properties` 与 `docs/releases/versioning.md` 为准
 
 ## 已完成批次
+- 2026-12-27 R6 降噪第二阶段第一批（`R6-AUDIO-BENCH` `7be31fa` / 合并 `c00c88c`、`R6-CLOUD-ANS` `8c606f0` / 合并 `df4f9f0`、`R6-WIND-V2` `ddc9ad3` / 合并 `e6a778e`）：新增 `tools/audio-bench` 离线评测与 RWTH 风噪归档校验（7/7 离线单测，归档 SHA-256 `D32BFA809CE4AB759613CE1ABAB3027A4E5E428B2E972D65DCE1F389114CC222`，音频未入库）；群组 RTC 增加 `volcGroupRtcAnsMode` 构建配置（默认 `AUTOMATIC`，支持 DISABLE/LOW/MEDIUM/HIGH/AUTOMATIC，非法值配置期拒绝，`setAnsMode` 在采集前调用且失败销毁引擎/释放焦点，单测 4/4，HIGH 覆盖构建通过；缺真实凭据/双机未做云端听感 A/B）；`WindNoiseFilter` 升级为多特征风噪识别与分频自适应抑制，量化：70 Hz 四采样率衰减约 18.1 dB、混合 190/380 Hz 保留 87.77%/98.36%、110 Hz 低男声保留 100%、普通阵风 42.01% 且不误开 VOX、强阵风 35.36%（VOX 误开 117→114，边界未消除）。总控在合并结果上验证：主线 Debug 895/895、两套 Lint 0 错误、Debug/Beta 与 AndroidTest 构建通过；Beta 全量 1/895 因既有 Robolectric SQLite 隔离异常失败；群组预览 321/321、Release 1/1、双 Lint 0 错误、APK/AndroidTest 通过；API36 模拟器音频集成 15/15；遗留真实道路/云端 A/B 未验、Beta 测试隔离问题未修。
 - 2026-12-27 R5 降噪改进（`R5-WIND`，实现 `79bd708`，合并 `4111e30`）：`RiderAudioEngine` 接入无逐帧分配的 `WindNoiseFilter`，对低频占优帧做自适应二阶高通，VOX 关闭保持逐字节直通；静音、低强度、VOX 关门、旁路及线程/revision 变化时隔离检测与 IIR 历史，仅处理 `position..limit` 有效 PCM 窗口。合成对照：70 Hz 轰鸣在 8/16/44.1/48 kHz 均衰减约 14.24 dB；70 Hz 混合语音中 70 Hz 保留 18.8%，190 Hz 基频保留 86.6%，380 Hz 保留 98.0%；110 Hz 谐波低男声保留 100% 且正常开麦；常规阵风 RMS 保留 50.3%、峰值 45.63→37.78 且未误开 VOX；强阵风 RMS 保留 43.8% 但仍可能误开 VOX（已记录边界）。总控在候选 `79bd708` 验证：Debug 全量 `testDebugUnitTest` 895/895，主线 `lintDebug`/`lintBeta`/`assembleDebug`/`assembleDebugAndroidTest`/`assembleBeta` 通过，Beta 定向 `WindNoiseFilterTest` 14/14；群组预览 `testGroupPreviewUnitTest` 317/317、`testGroupPreviewReleaseUnitTest` 1/1、双 Lint 0 错误、`assembleGroupPreview` 与 `assembleGroupPreviewAndroidTest` 通过；API36 模拟器音频集成回归 15/15。遗留：Beta 全量 `testBetaUnitTest` 有 3/895 项因 Robolectric/后台 SQLite `unable to open database file` 污染报 `UncaughtExceptionsBeforeTest`（未改基线 `a479137` 同样复现 4 项，属既有测试隔离问题，本次未改测试环境）；道路/双机/强阵风真机听感未验证。
 - 2026-12-26 R5 真机体验修复（`R5-NAV-HINT` / `R5-NOTIF-LIMIT`）：合并导航通话播报提示 `629d455`（房间音频面板与设置页提示卡 + Compose 测试）及群组前台通知节流 `a3748b3`（350ms 合并/尾态刷新/内容去重 + 单测）。总控在合并结果上验证：`testGroupPreviewUnitTest` 317/317、`testGroupPreviewReleaseUnitTest` 1/1、双 Lint 0 错误、群组预览 APK 与 AndroidTest 构建通过。
 - 2026-12-26 真机复测（`319dbbb`，Android 16 / API 36，`groupPreview` 调试签名）：本地单人房间内 3.64 秒内发出 60 次频道切换点击，前台通知入队 10 次，未观察到系统限流，最终通知与公共频道一致。常规字号下房间音频面板和设置页均完整显示高德播报提示。未验证超大字号、双机通话或道路场景，未跑 `connected*AndroidTest`。
@@ -14,7 +15,7 @@
 - 总控验证在 `ce3c19e` 上通过：Android 三组 Gradle 退出码 `0`、Node `npm test` 60/60；后续仅合并文档与证据。正式签名打包与物理设备门禁仍 `NOT RUN`。
 
 ## 进行中
-- R6 降噪第二阶段第一批并行：`R6-AUDIO-BENCH`（离线评测与真实风噪数据入口）、`R6-CLOUD-ANS`（云端 RTC ANS 配置与 A/B 入口）、`R6-WIND-V2`（多特征风噪识别与分频自适应抑制）；`R6-VOX-V2` 等待 `R6-WIND-V2` 合并后派发。
+- `R6-VOX-V2`（多频带/周期性人声证据参与 VOX 开麦判断，降低强阵风误开麦）：工作区 `../r6-vox-v2`，基线 `e6a778e`，执行中。
 
 ## 阻塞 / 待决策
 - 无
