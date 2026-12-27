@@ -39,8 +39,18 @@ internal class WindNoiseFilter {
     private var channelCount = 0
     private var streamRevision = Long.MIN_VALUE
     private var strength = 0.0
+    private var evidenceAvailable = false
+    private var evidenceLowShare = 0.0
+    private var evidenceSpeechShare = 0.0
+    private var evidenceVoicePeriodicity = 0.0
+    private var evidenceSpectralStability = 0.0
 
     internal val currentStrength: Double get() = strength
+    internal val hasVoiceEvidence: Boolean get() = evidenceAvailable
+    internal val currentLowBandShare: Double get() = evidenceLowShare
+    internal val currentSpeechBandShare: Double get() = evidenceSpeechShare
+    internal val currentVoicePeriodicity: Double get() = evidenceVoicePeriodicity
+    internal val currentSpectralStability: Double get() = evidenceSpectralStability
 
     fun process(buffer: ByteBuffer, rate: Int, channels: Int, revision: Long = 0L) {
         val windowBytes = buffer.remaining()
@@ -146,6 +156,11 @@ internal class WindNoiseFilter {
         val rumbleStructure = unitRange(rumblePeriodicity, RUMBLE_PERIODICITY_START, RUMBLE_PERIODICITY_FULL)
         val voiceProtection = unitRange(voicePeriodicity, VOICE_PERIODICITY_START, VOICE_PERIODICITY_FULL) *
             unitRange(midShare + highShare, VOICE_BAND_SHARE_START, VOICE_BAND_SHARE_FULL)
+        evidenceAvailable = samples / channels >= rate / MIN_EVIDENCE_WINDOW_DIVISOR
+        evidenceLowShare = lowShare
+        evidenceSpeechShare = midShare + highShare
+        evidenceVoicePeriodicity = voicePeriodicity
+        evidenceSpectralStability = spectralStability
         val featureSupport = 0.55 + 0.25 * spectralStability + 0.20 * rumbleStructure
         val confidence = (lowDominance * lowToHighContrast * featureSupport * (1.0 - voiceProtection))
             .coerceIn(0.0, 1.0)
@@ -227,6 +242,11 @@ internal class WindNoiseFilter {
         previousMidShare = 0.0
         previousHighShare = 0.0
         hasPreviousSpectrum = false
+        evidenceAvailable = false
+        evidenceLowShare = 0.0
+        evidenceSpeechShare = 0.0
+        evidenceVoicePeriodicity = 0.0
+        evidenceSpectralStability = 0.0
         resetFilterHistory()
         strength = 0.0
     }
@@ -285,5 +305,6 @@ internal class WindNoiseFilter {
         const val RELEASE = 0.18
         const val MIN_ACTIVE_STRENGTH = 0.01
         const val SILENCE_ENERGY_PER_SAMPLE = 1.0
+        const val MIN_EVIDENCE_WINDOW_DIVISOR = 200
     }
 }
