@@ -126,6 +126,7 @@ internal class RiderAudioEngine(
     private val ioEvidence = RiderAudioIoEvidence()
     private val recordingOwner = NativeAudioProducerOwner()
     private val windNoiseFilter = WindNoiseFilter()
+    private val breathPopSuppressor = BreathPopSuppressor()
     private val voxVoiceEvidence = VoxVoiceEvidence()
     private val pcmFormatLogged = AtomicBoolean(false)
     private val audioControlLock = Any()
@@ -177,6 +178,7 @@ internal class RiderAudioEngine(
                 audioControls.voxEnabled != normalized.settings.voxEnabled) {
                 rnnoiseResetPending = true
                 windNoiseFilter.reset()
+                breathPopSuppressor.reset()
                 voxVoiceEvidence.reset()
             }
             if (
@@ -432,6 +434,7 @@ internal class RiderAudioEngine(
             rnnoiseSending = false
             rnnoiseProducer = null
             windNoiseFilter.reset()
+            breathPopSuppressor.reset()
             voxVoiceEvidence.reset()
         }
         failure?.let { throw it }
@@ -646,9 +649,11 @@ internal class RiderAudioEngine(
                 }
                 if (audioControls.voxEnabled) {
                     windNoiseFilter.process(buffer, rate, channels, gateRevision)
+                    breathPopSuppressor.process(buffer, rate, channels, gateRevision)
                     voxVoiceEvidence.updateFrom(windNoiseFilter, buffer, rate, channels)
                 } else {
                     windNoiseFilter.reset()
+                    breathPopSuppressor.reset()
                     voxVoiceEvidence.reset()
                 }
                 val energy = PcmTransmitGate.approximateLevel(buffer)
@@ -660,8 +665,12 @@ internal class RiderAudioEngine(
                     PcmTransmitGate.silence(buffer)
                     if (audioControls.muted) {
                         windNoiseFilter.reset()
+                        breathPopSuppressor.reset()
                         voxVoiceEvidence.reset()
-                    } else windNoiseFilter.resetFilterHistory()
+                    } else {
+                        windNoiseFilter.resetFilterHistory()
+                        breathPopSuppressor.resetFilterHistory()
+                    }
                     if (rnnoiseSending) rnnoise?.reset()
                     rnnoiseSending = false
                 } else if (rnnoiseEnabled) {
