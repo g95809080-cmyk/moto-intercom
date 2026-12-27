@@ -22,34 +22,36 @@ internal class WindNoiseFilter {
     private var owner: Thread? = null
     private var sampleRate = 0
     private var channelCount = 0
+    private var streamRevision = Long.MIN_VALUE
     private var strength = 0.0
 
     internal val currentStrength: Double get() = strength
-    internal var lastLowFrequencyRatio: Double = 0.0
-        private set
 
-    fun process(buffer: ByteBuffer, rate: Int, channels: Int) {
+    fun process(buffer: ByteBuffer, rate: Int, channels: Int, revision: Long = 0L) {
+        val windowBytes = buffer.remaining()
         if (rate !in MIN_SAMPLE_RATE..MAX_SAMPLE_RATE || channels !in 1..MAX_CHANNELS ||
-            buffer.capacity() < channels * BYTES_PER_SAMPLE || buffer.capacity() % (channels * BYTES_PER_SAMPLE) != 0) {
+            windowBytes < channels * BYTES_PER_SAMPLE || windowBytes % (channels * BYTES_PER_SAMPLE) != 0) {
             reset()
             return
         }
 
         val thread = Thread.currentThread()
-        if (owner !== thread || sampleRate != rate || channelCount != channels) {
+        if (owner !== thread || sampleRate != rate || channelCount != channels || streamRevision != revision) {
             resetState()
             owner = thread
             sampleRate = rate
             channelCount = channels
+            streamRevision = revision
         }
 
         val coefficient = 1.0 - exp(-2.0 * PI * DETECTOR_CUTOFF_HZ / rate)
         var totalEnergy = 0.0
         var lowEnergy = 0.0
-        val samples = buffer.capacity() / BYTES_PER_SAMPLE
+        val windowStart = buffer.position()
+        val samples = windowBytes / BYTES_PER_SAMPLE
         for (sampleIndex in 0 until samples) {
             val channel = sampleIndex % channels
-            val value = readSample(buffer, sampleIndex).toDouble()
+            val value = readSample(buffer, windowStart, sampleIndex).toDouble()
             val low = detector[channel] + coefficient * (value - detector[channel])
             detector[channel] = low
             totalEnergy += value * value
@@ -61,15 +63,19 @@ internal class WindNoiseFilter {
             owner = thread
             sampleRate = rate
             channelCount = channels
+            streamRevision = revision
             return
         }
 
-        lastLowFrequencyRatio = (lowEnergy / totalEnergy).coerceIn(0.0, 1.0)
-        val target = ((lastLowFrequencyRatio - DOMINANCE_START) /
+        val lowFrequencyRatio = (lowEnergy / totalEnergy).coerceIn(0.0, 1.0)
+        val target = ((lowFrequencyRatio - DOMINANCE_START) /
             (DOMINANCE_FULL - DOMINANCE_START)).coerceIn(0.0, 1.0) * MAX_STRENGTH
         val smoothing = if (target > strength) ATTACK else RELEASE
         strength += (target - strength) * smoothing
-        if (strength < MIN_ACTIVE_STRENGTH) return
+        if (strength < MIN_ACTIVE_STRENGTH) {
+            resetFilterHistory()
+            return
+        }
 
         val k = tan(PI * REJECTION_CUTOFF_HZ / rate)
         val norm = 1.0 / (1.0 + sqrt(2.0) * k + k * k)
@@ -80,7 +86,7 @@ internal class WindNoiseFilter {
         val a2 = (1.0 - sqrt(2.0) * k + k * k) * norm
         for (sampleIndex in 0 until samples) {
             val channel = sampleIndex % channels
-            val value = readSample(buffer, sampleIndex).toDouble()
+            val value = readSample(buffer, windowStart, sampleIndex).toDouble()
             val high = b0 * value + b1 * previousInput1[channel] + b2 * previousInput2[channel] -
                 a1 * previousOutput1[channel] - a2 * previousOutput2[channel]
             previousInput2[channel] = previousInput1[channel]
@@ -88,8 +94,20 @@ internal class WindNoiseFilter {
             previousOutput2[channel] = previousOutput1[channel]
             previousOutput1[channel] = high
             val output = value + strength * (high - value)
-            writeSample(buffer, sampleIndex, output.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()))
+            writeSample(
+                buffer,
+                windowStart,
+                sampleIndex,
+                output.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            )
         }
+    }
+
+    fun resetFilterHistory() {
+        previousInput1.fill(0.0)
+        previousInput2.fill(0.0)
+        previousOutput1.fill(0.0)
+        previousOutput2.fill(0.0)
     }
 
     fun reset() {
@@ -97,26 +115,23 @@ internal class WindNoiseFilter {
         owner = null
         sampleRate = 0
         channelCount = 0
+        streamRevision = Long.MIN_VALUE
     }
 
     private fun resetState() {
         detector.fill(0.0)
-        previousInput1.fill(0.0)
-        previousInput2.fill(0.0)
-        previousOutput1.fill(0.0)
-        previousOutput2.fill(0.0)
+        resetFilterHistory()
         strength = 0.0
-        lastLowFrequencyRatio = 0.0
     }
 
-    private fun readSample(buffer: ByteBuffer, sampleIndex: Int): Short {
-        val byteIndex = sampleIndex * BYTES_PER_SAMPLE
+    private fun readSample(buffer: ByteBuffer, windowStart: Int, sampleIndex: Int): Short {
+        val byteIndex = windowStart + sampleIndex * BYTES_PER_SAMPLE
         return (((buffer.get(byteIndex + 1).toInt()) shl 8) or
             (buffer.get(byteIndex).toInt() and 0xff)).toShort()
     }
 
-    private fun writeSample(buffer: ByteBuffer, sampleIndex: Int, value: Int) {
-        val byteIndex = sampleIndex * BYTES_PER_SAMPLE
+    private fun writeSample(buffer: ByteBuffer, windowStart: Int, sampleIndex: Int, value: Int) {
+        val byteIndex = windowStart + sampleIndex * BYTES_PER_SAMPLE
         buffer.put(byteIndex, value.toByte())
         buffer.put(byteIndex + 1, (value shr 8).toByte())
     }

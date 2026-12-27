@@ -103,6 +103,83 @@ class WindNoiseFilterTest {
         assertTrue("filtered gust opened VOX rawPeak=$rawPeak filteredPeak=$filteredPeak", !filteredOpened)
     }
 
+    @Test fun strongRawGustQuantifiesVoxBoundary() {
+        val rate = 48_000
+        val filter = WindNoiseFilter()
+        val rawGate = calibratedGate()
+        val filteredGate = calibratedGate()
+        val random = Random(907L)
+        var gust = 0.0
+        var rawOpened = false
+        var filteredOpened = false
+        var rawSquares = 0.0
+        var filteredSquares = 0.0
+        var rawPeak = 0.0
+        var filteredPeak = 0.0
+        repeat(120) { frame ->
+            val buffer = pcm(rate / 100) {
+                gust = 0.995 * gust + (random.nextDouble() * 2.0 - 1.0) * 180.0
+                gust.coerceIn(-8_000.0, 8_000.0)
+            }
+            val rawLevel = PcmTransmitGate.approximateLevel(buffer)
+            rawSquares += squareSum(buffer)
+            rawPeak = maxOf(rawPeak, rawLevel)
+            rawOpened = rawOpened || rawGate.update(rawLevel, 1_000L + frame * 10L).state == VoxGate.State.OPEN
+            filter.process(buffer, rate, 1)
+            val filteredLevel = PcmTransmitGate.approximateLevel(buffer)
+            filteredSquares += squareSum(buffer)
+            filteredPeak = maxOf(filteredPeak, filteredLevel)
+            filteredOpened = filteredOpened ||
+                filteredGate.update(filteredLevel, 1_000L + frame * 10L).state == VoxGate.State.OPEN
+        }
+
+        val rmsRetention = sqrt(filteredSquares / rawSquares)
+        println("WIND_METRIC strongGustRmsRetention=$rmsRetention rawPeak=$rawPeak filteredPeak=$filteredPeak")
+        assertTrue("strong gust fixture did not trigger raw VOX", rawOpened)
+        assertTrue("strong gust attenuation=$rmsRetention", rmsRetention < 0.50)
+        assertTrue("fixture must expose the strong-wind VOX boundary", filteredOpened)
+    }
+
+    @Test fun harmonicLowMaleVoiceIsProtectedAndStillOpensVox() {
+        val rate = 48_000
+        val source = { index: Int ->
+            2_200.0 * sin(2.0 * PI * 110.0 * index / rate) +
+                4_200.0 * sin(2.0 * PI * 220.0 * index / rate) +
+                3_000.0 * sin(2.0 * PI * 330.0 * index / rate) +
+                1_500.0 * sin(2.0 * PI * 660.0 * index / rate)
+        }
+        val result = filteredSignal(rate, frames = 100, source = source)
+        val fundamentalRetention = toneAmplitude(result.filtered, rate, 110.0) /
+            toneAmplitude(result.original, rate, 110.0)
+        val harmonicRetention = toneAmplitude(result.filtered, rate, 220.0) /
+            toneAmplitude(result.original, rate, 220.0)
+        val attenuationDb = 20.0 * log10(rms(result.filtered) / rms(result.original))
+        val rawGate = calibratedGate()
+        val filteredGate = calibratedGate()
+        val voiceFilter = WindNoiseFilter()
+        var rawOpened = false
+        var filteredOpened = false
+        repeat(40) { frame ->
+            val raw = pcm(rate / 100) { offset -> source(frame * rate / 100 + offset) }
+            val filtered = pcm(rate / 100) { offset -> source(frame * rate / 100 + offset) }
+            voiceFilter.process(filtered, rate, 1)
+            rawOpened = rawOpened ||
+                rawGate.update(PcmTransmitGate.approximateLevel(raw), 1_000L + frame * 10L).state == VoxGate.State.OPEN
+            filteredOpened = filteredOpened ||
+                filteredGate.update(PcmTransmitGate.approximateLevel(filtered), 1_000L + frame * 10L).state == VoxGate.State.OPEN
+        }
+        println(
+            "WIND_METRIC male110 attenuationDb=$attenuationDb fundamentalRetention=$fundamentalRetention " +
+                "harmonic220Retention=$harmonicRetention rawOpened=$rawOpened filteredOpened=$filteredOpened"
+        )
+
+        assertTrue("110 Hz fundamental retention=$fundamentalRetention", fundamentalRetention > 0.72)
+        assertTrue("220 Hz harmonic retention=$harmonicRetention", harmonicRetention > 0.82)
+        assertTrue("low male voice attenuation=$attenuationDb", attenuationDb > -2.0)
+        assertTrue("raw low male voice did not open VOX", rawOpened)
+        assertTrue("filtered low male voice did not open VOX", filteredOpened)
+    }
+
     @Test fun silenceResetRecoversWithoutTransientOrStateLeak() {
         val rate = 48_000
         val filter = WindNoiseFilter()
@@ -143,6 +220,132 @@ class WindNoiseFilterTest {
         finished.await()
         assertArrayEquals(expected, bytes(voice))
         assertEquals(0.0, filter.currentStrength, 0.0)
+    }
+
+    @Test fun sameThreadRevisionChangeDropsPreviousAdaptiveHistory() {
+        val rate = 48_000
+        val filter = WindNoiseFilter()
+        repeat(50) { frame ->
+            filter.process(pcm(rate / 100) { offset ->
+                9_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }, rate, 1, revision = 41L)
+        }
+        assertTrue(filter.currentStrength > 0.5)
+
+        val voice = pcm(rate / 100) { index -> 4_000.0 * sin(2.0 * PI * 600.0 * index / rate) }
+        val expected = bytes(voice)
+        filter.process(voice, rate, 1, revision = 42L)
+        assertArrayEquals(expected, bytes(voice))
+        assertEquals(0.0, filter.currentStrength, 0.0)
+    }
+
+    @Test fun voxClosedFramesKeepDetectionButDoNotLeakIirHistoryOnReopen() {
+        val rate = 48_000
+        val filter = WindNoiseFilter()
+        repeat(50) { frame ->
+            filter.process(pcm(rate / 100) { offset ->
+                8_000.0 * sin(2.0 * PI * 65.0 * (frame * rate / 100 + offset) / rate)
+            }, rate, 1)
+            filter.resetFilterHistory()
+        }
+        val closedStrength = filter.currentStrength
+        assertTrue(closedStrength > 0.5)
+
+        val reopened = pcm(rate / 100) { index -> 8_000.0 * sin(2.0 * PI * 65.0 * index / rate) }
+        val cleanHistory = WindNoiseFilter()
+        repeat(50) { frame ->
+            cleanHistory.process(pcm(rate / 100) { offset ->
+                8_000.0 * sin(2.0 * PI * 65.0 * (frame * rate / 100 + offset) / rate)
+            }, rate, 1)
+            cleanHistory.resetFilterHistory()
+        }
+        val expected = pcm(rate / 100) { index -> 8_000.0 * sin(2.0 * PI * 65.0 * index / rate) }
+        filter.process(reopened, rate, 1)
+        cleanHistory.process(expected, rate, 1)
+
+        assertArrayEquals(bytes(expected), bytes(reopened))
+        assertTrue(filter.currentStrength >= closedStrength)
+    }
+
+    @Test fun bypassResetRestartsWithoutIirHistory() {
+        val rate = 48_000
+        val filter = WindNoiseFilter()
+        repeat(40) { frame ->
+            filter.process(pcm(rate / 100) { offset ->
+                9_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }, rate, 1)
+        }
+        filter.reset()
+        val voice = pcm(rate / 100) { index -> 4_000.0 * sin(2.0 * PI * 700.0 * index / rate) }
+        val expected = bytes(voice)
+        filter.process(voice, rate, 1)
+        assertArrayEquals(expected, bytes(voice))
+    }
+
+    @Test fun inactiveStrengthDoesNotRetainIirHistory() {
+        val rate = 48_000
+        val filter = WindNoiseFilter()
+        val cleanHistory = WindNoiseFilter()
+        repeat(40) { frame ->
+            val first = pcm(rate / 100) { offset ->
+                9_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }
+            val second = pcm(rate / 100) { offset ->
+                9_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
+            }
+            filter.process(first, rate, 1)
+            cleanHistory.process(second, rate, 1)
+        }
+        repeat(60) { frame ->
+            val first = pcm(rate / 100) { offset ->
+                4_000.0 * sin(2.0 * PI * 900.0 * (frame * rate / 100 + offset) / rate)
+            }
+            val second = pcm(rate / 100) { offset ->
+                4_000.0 * sin(2.0 * PI * 900.0 * (frame * rate / 100 + offset) / rate)
+            }
+            filter.process(first, rate, 1)
+            cleanHistory.process(second, rate, 1)
+            cleanHistory.resetFilterHistory()
+        }
+        assertTrue(filter.currentStrength < 0.01)
+
+        val resumed = pcm(rate / 100) { index -> 9_000.0 * sin(2.0 * PI * 70.0 * index / rate) }
+        val expected = pcm(rate / 100) { index -> 9_000.0 * sin(2.0 * PI * 70.0 * index / rate) }
+        filter.process(resumed, rate, 1)
+        cleanHistory.process(expected, rate, 1)
+        assertArrayEquals(bytes(expected), bytes(resumed))
+    }
+
+    @Test fun capacityBeyondLimitOnlyProcessesValidPcmWindow() {
+        val rate = 48_000
+        val prefixBytes = 6
+        val validSamples = rate / 100
+        val validBytes = validSamples * 2
+        val tailBytes = 18
+        val filter = WindNoiseFilter()
+        var lastBuffer: ByteBuffer? = null
+        repeat(60) { frame ->
+            val buffer = ByteBuffer.allocate(prefixBytes + validBytes + tailBytes)
+            repeat(buffer.capacity()) { index -> buffer.put(index, (0x40 + index % 31).toByte()) }
+            repeat(validSamples) { offset ->
+                val value = (9_000.0 * sin(2.0 * PI * 70.0 * (frame * validSamples + offset) / rate)).toInt()
+                buffer.put(prefixBytes + offset * 2, value.toByte())
+                buffer.put(prefixBytes + offset * 2 + 1, (value shr 8).toByte())
+            }
+            buffer.position(prefixBytes)
+            buffer.limit(prefixBytes + validBytes)
+            val prefix = byteRange(buffer, 0, prefixBytes)
+            val tail = byteRange(buffer, prefixBytes + validBytes, buffer.capacity())
+            filter.process(buffer, rate, 1)
+            assertArrayEquals(prefix, byteRange(buffer, 0, prefixBytes))
+            assertArrayEquals(tail, byteRange(buffer, prefixBytes + validBytes, buffer.capacity()))
+            assertEquals(prefixBytes, buffer.position())
+            assertEquals(prefixBytes + validBytes, buffer.limit())
+            lastBuffer = buffer
+        }
+        val processed = checkNotNull(lastBuffer)
+        assertTrue(filter.currentStrength > 0.5)
+        assertTrue(rms(shorts(processed, prefixBytes, validBytes)) < 4_500.0)
     }
 
     @Test fun unsupportedAndEmptyBoundariesRemainUntouched() {
@@ -199,9 +402,20 @@ class WindNoiseFilterTest {
 
     private fun bytes(buffer: ByteBuffer): ByteArray = ByteArray(buffer.capacity()) { buffer.get(it) }
 
+    private fun byteRange(buffer: ByteBuffer, from: Int, to: Int): ByteArray =
+        buffer.duplicate().also { it.limit(it.capacity()) }.let { view ->
+            ByteArray(to - from) { offset -> view.get(from + offset) }
+        }
+
     private fun shorts(buffer: ByteBuffer): ShortArray = ShortArray(buffer.capacity() / 2) { index ->
         (((buffer.get(index * 2 + 1).toInt()) shl 8) or (buffer.get(index * 2).toInt() and 0xff)).toShort()
     }
+
+    private fun shorts(buffer: ByteBuffer, start: Int, byteCount: Int): ShortArray =
+        ShortArray(byteCount / 2) { index ->
+            val byteIndex = start + index * 2
+            (((buffer.get(byteIndex + 1).toInt()) shl 8) or (buffer.get(byteIndex).toInt() and 0xff)).toShort()
+        }
 
     private fun squareSum(buffer: ByteBuffer): Double = shorts(buffer).sumOf { it.toDouble() * it.toDouble() }
     private fun rms(signal: ShortArray): Double = sqrt(signal.sumOf { it.toDouble() * it.toDouble() } / signal.size)

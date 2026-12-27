@@ -642,10 +642,8 @@ internal class RiderAudioEngine(
                     }
                 }
                 if (audioControls.voxEnabled) {
-                    windNoiseFilter.process(buffer, rate, channels)
+                    windNoiseFilter.process(buffer, rate, channels, gateRevision)
                 } else {
-                    // Manual/bypass capture remains byte-for-byte transparent. This also keeps
-                    // the native APM comparison fixture independent of the VOX wind detector.
                     windNoiseFilter.reset()
                 }
                 val energy = PcmTransmitGate.approximateLevel(buffer)
@@ -655,7 +653,7 @@ internal class RiderAudioEngine(
                 // cannot leak a subsequent frame through a stale queued RTC task.
                 if (closed.get() || !audioIoGate.allows(gateRevision) || effectiveTrackVolume(audioControls, decision.trackVolume) == 0.0) {
                     PcmTransmitGate.silence(buffer)
-                    if (audioControls.muted) windNoiseFilter.reset()
+                    if (audioControls.muted) windNoiseFilter.reset() else windNoiseFilter.resetFilterHistory()
                     if (rnnoiseSending) rnnoise?.reset()
                     rnnoiseSending = false
                 } else if (rnnoiseEnabled) {
