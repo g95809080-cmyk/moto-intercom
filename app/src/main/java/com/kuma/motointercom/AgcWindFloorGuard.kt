@@ -6,10 +6,11 @@ import kotlin.math.exp
 /**
  * Frame-causal soft gain guard for residual wind immediately before WebRTC APM.
  *
- * Wind evidence lowers the residual floor smoothly. After confirmed voice, an enabled AGC path
- * receives a lower residual target so its retained speech gain cannot raise the returning wind;
- * any voice evidence still restores unity gain immediately. State belongs to one capture producer,
- * format, and stream revision.
+ * Wind evidence lowers the residual floor smoothly. An enabled AGC path receives a lower residual
+ * target after sustained current wind evidence, before or after speech, so AGC cannot raise either
+ * residual floor. Voice evidence restores unity gain immediately and clears the wind streak; there
+ * is no stream-long deep-suppression latch. State belongs to one capture producer, format, and
+ * stream revision.
  */
 internal class AgcWindFloorGuard {
     private var owner: Thread? = null
@@ -17,8 +18,7 @@ internal class AgcWindFloorGuard {
     private var channelCount = 0
     private var streamRevision = Long.MIN_VALUE
     private var gain = UNITY_GAIN
-    private var voiceObserved = false
-    private var consecutiveVoicedSamples = 0
+    private var consecutiveWindSamples = 0
 
     internal val currentGain: Double get() = gain
 
@@ -55,26 +55,29 @@ internal class AgcWindFloorGuard {
         val frames = windowBytes / frameBytes
         val rejectedAsWind = evidence.rejectsAsWind()
         val voiced = !rejectedAsWind && evidence.hasVoicedSpeech()
-        if (!voiceObserved) {
-            // Count elapsed audio per channel. Even one unusually long callback cannot arm the floor.
-            val previous = consecutiveVoicedSamples
-            consecutiveVoicedSamples = if (voiced) previous + frames else 0
-            voiceObserved = previous > 0 && consecutiveVoicedSamples >= (rate * CONFIRM_VOICE_MS + 999) / 1_000
-        }
         if (voiced || (!rejectedAsWind && evidence.hasHighBandVoiceOnset())) {
             // A voice onset must not inherit attenuation from the preceding wind floor.
+            consecutiveWindSamples = 0
             gain = UNITY_GAIN
             return
         }
         val windOnly = rejectedAsWind || evidence.isResidualWindWithoutVoice()
-        if (!windOnly && gain == UNITY_GAIN) return
+        if (windOnly) {
+            // Require evidence across callbacks: one false-positive frame may receive the legacy
+            // soft floor but cannot arm the AGC-specific deep target for the rest of the stream.
+            consecutiveWindSamples = (consecutiveWindSamples + frames).coerceAtMost(rate)
+        } else {
+            consecutiveWindSamples = 0
+            if (gain == UNITY_GAIN) return
+        }
 
         val attackAlpha = 1.0 - exp(-1.0 / (rate * ATTACK_TIME_SECONDS))
         val releaseAlpha = 1.0 - exp(-1.0 / (rate * RELEASE_TIME_SECONDS))
         val windowStart = buffer.position()
         val targetGain = when {
             !windOnly -> UNITY_GAIN
-            agcEnabled && voiceObserved -> POST_VOICE_AGC_WIND_GAIN
+            agcEnabled && consecutiveWindSamples >= (rate * CONFIRM_WIND_MS + 999) / 1_000 ->
+                AGC_WIND_GAIN
             else -> WIND_GAIN
         }
         for (frame in 0 until frames) {
@@ -100,8 +103,7 @@ internal class AgcWindFloorGuard {
 
     private fun resetState() {
         gain = UNITY_GAIN
-        voiceObserved = false
-        consecutiveVoicedSamples = 0
+        consecutiveWindSamples = 0
     }
 
     private fun VoxVoiceEvidence.isResidualWindWithoutVoice(): Boolean {
@@ -165,8 +167,8 @@ internal class AgcWindFloorGuard {
         const val MAX_SAMPLE_RATE = 96_000
         const val UNITY_GAIN = 1.0
         const val WIND_GAIN = 0.18
-        const val POST_VOICE_AGC_WIND_GAIN = 0.045
-        const val CONFIRM_VOICE_MS = 40
+        const val AGC_WIND_GAIN = 0.045
+        const val CONFIRM_WIND_MS = 30
         const val ATTACK_TIME_SECONDS = 0.020
         const val RELEASE_TIME_SECONDS = 0.040
         const val MIN_RESIDUAL_WIND_STRENGTH = 0.18

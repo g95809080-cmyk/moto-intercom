@@ -221,20 +221,36 @@ class AgcWindInteractionInstrumentationTest {
         val rawAgcOn = results.single { it.scenario.id == "raw_ns_on_agc_on" }
         val r7ProductionOpenMicAgcOn = results.single { it.scenario.id == "prod_openmic_r7_ns_on_agc_on" }
         val productionOpenMicAgcOn = results.single { it.scenario.id == "prod_openmic_ns_on_agc_on" }
-        assertEquals(
-            "Open-mic AGC ON changed the wind-only pre-APM warmup before speech",
-            r7ProductionOpenMicAgcOn.preApmWarmupCrc32,
-            productionOpenMicAgcOn.preApmWarmupCrc32
+        val preVoiceReductionFromR7Db = ratioDb(
+            r7ProductionOpenMicAgcOn.decodedInitialNoise.rms,
+            productionOpenMicAgcOn.decodedInitialNoise.rms
         )
-        assertEquals(
-            "Open-mic AGC ON changed the pre-speech wind level",
-            r7ProductionOpenMicAgcOn.preApmInitialNoise.rms,
-            productionOpenMicAgcOn.preApmInitialNoise.rms,
-            0.0
+        assertTrue(
+            "Candidate pre-voice noise improved only $preVoiceReductionFromR7Db dB over R7",
+            preVoiceReductionFromR7Db >= 6.0
+        )
+        val preVoiceOnOffLiftDb = ratioDb(
+            productionOpenMicAgcOn.decodedInitialNoise.rms,
+            results.single { it.scenario.id == "prod_openmic_ns_on_agc_off" }.decodedInitialNoise.rms
+        )
+        assertTrue(
+            "Candidate pre-voice ON/OFF lift=$preVoiceOnOffLiftDb dB",
+            preVoiceOnOffLiftDb <= 1.5
+        )
+        val preVoiceSnrImprovementFromR7Db =
+            productionOpenMicAgcOn.decodedSnrInitialDb - r7ProductionOpenMicAgcOn.decodedSnrInitialDb
+        assertTrue(
+            "Candidate pre-voice SNR improved only $preVoiceSnrImprovementFromR7Db dB over R7",
+            preVoiceSnrImprovementFromR7Db >= 6.0
+        )
+        assertTrue(
+            "Candidate pre-APM wind was hard-muted",
+            productionOpenMicAgcOn.preApmInitialNoise.rms > 0.0
         )
         assertTrue(
             "Returning SNR did not improve over R7",
-            productionOpenMicAgcOn.decodedSnrReturningDb > r7ProductionOpenMicAgcOn.decodedSnrReturningDb
+            productionOpenMicAgcOn.decodedSnrReturningDb >=
+                r7ProductionOpenMicAgcOn.decodedSnrReturningDb + 12.0
         )
         val r7ToCandidateReturningReductionDb = ratioDb(
             r7ProductionOpenMicAgcOn.decodedReturningNoise.rms,
@@ -242,7 +258,7 @@ class AgcWindInteractionInstrumentationTest {
         )
         assertTrue(
             "Candidate returning noise improved only $r7ToCandidateReturningReductionDb dB over R7",
-            r7ToCandidateReturningReductionDb >= 6.0
+            r7ToCandidateReturningReductionDb >= 12.0
         )
         val productionOpenMicAgcOff = results.single { it.scenario.id == "prod_openmic_ns_on_agc_off" }
         val candidateOnOffLiftDb = ratioDb(
@@ -255,7 +271,7 @@ class AgcWindInteractionInstrumentationTest {
         )
         assertTrue(
             "Candidate ON/OFF lift=$candidateOnOffLiftDb dB, R7=$r7OnOffLiftDb dB",
-            candidateOnOffLiftDb <= r7OnOffLiftDb - 6.0
+            candidateOnOffLiftDb <= r7OnOffLiftDb - 12.0
         )
         assertTrue(
             "Candidate returning P50 regressed: candidate=${productionOpenMicAgcOn.decodedReturningNoise.noiseFloorP50Dbfs}, " +
