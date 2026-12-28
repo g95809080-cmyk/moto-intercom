@@ -26,8 +26,8 @@ class AgcWindFloorGuardTest {
         val guard = AgcWindFloorGuard()
         var beforeSquares = 0.0
         var afterSquares = 0.0
+        var legacySquares = 0.0
         var maxSettledGain = 0.0
-        var maxGainEvidence = ""
 
         repeat(400) { frame ->
             val buffer = pcm(frameSamples) { source.nextSample() }
@@ -38,21 +38,19 @@ class AgcWindFloorGuardTest {
             legacy.process(reference, evidence, rate, 1, 41L, sending = true, agcEnabled = false)
             if (frame >= 80) beforeSquares += squareSum(buffer)
             guard.process(buffer, evidence, rate, 1, 41L, sending = true)
-            assertArrayEquals("wind-only frame $frame armed the deeper target", bytes(reference), bytes(buffer))
             if (frame >= 80) {
+                legacySquares += squareSum(reference)
                 afterSquares += squareSum(buffer)
-                if (guard.currentGain > maxSettledGain) {
-                    maxSettledGain = guard.currentGain
-                    maxGainEvidence = "frame=$frame low=${evidence.lowBandShare} speech=${evidence.speechBandShare} " +
-                        "period=${evidence.voicePeriodicity} stable=${evidence.spectralStability} " +
-                        "wind=${evidence.windStrength} zcr=${evidence.zeroCrossingHz}"
-                }
+                maxSettledGain = maxOf(maxSettledGain, guard.currentGain)
             }
         }
 
         val attenuationDb = 10.0 * log10(afterSquares / beforeSquares)
         assertTrue("wind+airflow+breath attenuation=$attenuationDb dB", attenuationDb <= -10.0)
-        assertTrue("periodic breath pop restored gain to $maxSettledGain ($maxGainEvidence)", maxSettledGain <= 0.30)
+        val agcReductionDb = 10.0 * log10(afterSquares / legacySquares)
+        assertTrue("pre-voice AGC wind reduction=$agcReductionDb dB", agcReductionDb <= -6.0)
+        assertTrue("periodic breath pop restored gain to $maxSettledGain", maxSettledGain <= 0.30)
+        assertTrue("pre-voice AGC wind never reached deep target: ${guard.currentGain}", guard.currentGain < 0.06)
         assertTrue("soft guard unexpectedly hard-muted", afterSquares > 0.0)
     }
 
@@ -146,6 +144,7 @@ class AgcWindFloorGuardTest {
         val legacy = AgcWindFloorGuard()
         val protected = AgcWindFloorGuard()
 
+        var firstRevisedGain = 0.0
         repeat(100) { frame ->
             val legacyWind = pcm(rate / 100) { offset ->
                 8_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
@@ -174,7 +173,8 @@ class AgcWindFloorGuardTest {
         legacy.process(lightVoice, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
         assertArrayEquals("light voice onset inherited residual attenuation", expectedVoice, bytes(protectedVoice))
 
-        // One protected onset must not arm the stream. Then establish sustained voiced evidence.
+        // A protected onset clears the wind streak. Sustained wind then re-arms from current
+        // evidence without depending on a stream-long "voice observed" latch.
         repeat(40) { frame ->
             val wind = pcm(rate / 100) { offset ->
                 8_000.0 * sin(2.0 * PI * 70.0 * (frame * rate / 100 + offset) / rate)
@@ -186,7 +186,9 @@ class AgcWindFloorGuardTest {
             protectedEvidence.updateFrom(protectedFilter, wind, rate, 1)
             legacy.process(reference, legacyEvidence, rate, 1, revision, sending = true, agcEnabled = false)
             protected.process(wind, protectedEvidence, rate, 1, revision, sending = true)
-            assertArrayEquals("single onset armed the deeper target", bytes(reference), bytes(wind))
+            if (frame == 0) {
+                assertTrue("single wind frame armed deep suppression", protected.currentGain > 0.045)
+            }
         }
         repeat(20) { frame ->
             val voice = pcm(rate / 100) { offset ->
@@ -265,11 +267,55 @@ class AgcWindFloorGuardTest {
                 sending = true,
                 agcEnabled = true
             )
+            if (frame == 0) firstRevisedGain = protected.currentGain
         }
         assertTrue(
-            "revision reset leaked post-voice history into gain=${protected.currentGain}",
-            protected.currentGain in 0.15..0.20
+            "revision reset leaked an armed wind streak into first gain=$firstRevisedGain",
+            firstRevisedGain > 0.20
         )
+        assertTrue(
+            "current revised wind did not independently reach deep gain=${protected.currentGain}",
+            protected.currentGain < 0.06
+        )
+    }
+
+    @Test fun speechLikeInterferenceCannotLockDeepSuppressionOrDamageFollowingVoice() {
+        val rate = 48_000
+        val revision = 91L
+        val interference = listOf<(Int) -> Double>(
+            { index -> 5_000.0 * sin(2.0 * PI * 55.0 * index / rate) },
+            { index -> 4_000.0 * sin(2.0 * PI * 1_900.0 * index / rate) },
+            { index -> if (index % 29 < 11) 3_500.0 else -3_500.0 },
+            { index ->
+                val phase = index % (rate / 5)
+                if (phase < rate / 100) 6_000.0 * sin(PI * phase / (rate / 100.0)) else 0.0
+            }
+        )
+
+        interference.forEachIndexed { fixture, source ->
+            val guard = AgcWindFloorGuard()
+            val filter = WindNoiseFilter()
+            val evidence = VoxVoiceEvidence()
+            repeat(80) { frame ->
+                val buffer = pcm(rate / 100) { offset -> source(frame * rate / 100 + offset) }
+                filter.process(buffer, rate, 1, revision + fixture)
+                evidence.updateFrom(filter, buffer, rate, 1)
+                guard.process(buffer, evidence, rate, 1, revision + fixture, sending = true)
+            }
+
+            val voice = pcm(rate / 100) { index ->
+                900.0 * sin(2.0 * PI * 110.0 * index / rate) +
+                    2_800.0 * sin(2.0 * PI * 220.0 * index / rate) +
+                    1_900.0 * sin(2.0 * PI * 440.0 * index / rate)
+            }
+            filter.process(voice, rate, 1, revision + fixture)
+            evidence.updateFrom(filter, voice, rate, 1)
+            val expected = bytes(voice)
+            guard.process(voice, evidence, rate, 1, revision + fixture, sending = true)
+            assertFalse("fixture $fixture made following voice look like wind", evidence.rejectsAsWind())
+            assertArrayEquals("fixture $fixture locked attenuation onto following voice", expected, bytes(voice))
+            assertEquals("fixture $fixture did not recover unity", 1.0, guard.currentGain, 0.0)
+        }
     }
 
     @Test fun bypassClosedWindowThreadAndRevisionResetAreByteExactAndIsolated() {
