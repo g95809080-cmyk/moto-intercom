@@ -27,6 +27,7 @@ class AgcWindFloorGuardTest {
         var beforeSquares = 0.0
         var afterSquares = 0.0
         var legacySquares = 0.0
+        var maxSettledGain = 0.0
 
         repeat(400) { frame ->
             val buffer = pcm(frameSamples) { source.nextSample() }
@@ -40,6 +41,7 @@ class AgcWindFloorGuardTest {
             if (frame >= 80) {
                 legacySquares += squareSum(reference)
                 afterSquares += squareSum(buffer)
+                maxSettledGain = maxOf(maxSettledGain, guard.currentGain)
             }
         }
 
@@ -47,6 +49,7 @@ class AgcWindFloorGuardTest {
         assertTrue("wind+airflow+breath attenuation=$attenuationDb dB", attenuationDb <= -10.0)
         val agcReductionDb = 10.0 * log10(afterSquares / legacySquares)
         assertTrue("pre-voice AGC wind reduction=$agcReductionDb dB", agcReductionDb <= -6.0)
+        assertTrue("periodic breath pop restored gain to $maxSettledGain", maxSettledGain <= 0.30)
         assertTrue("pre-voice AGC wind never reached deep target: ${guard.currentGain}", guard.currentGain < 0.06)
         assertTrue("soft guard unexpectedly hard-muted", afterSquares > 0.0)
     }
