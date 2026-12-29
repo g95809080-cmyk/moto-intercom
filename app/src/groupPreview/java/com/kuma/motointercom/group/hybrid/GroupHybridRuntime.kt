@@ -233,7 +233,7 @@ internal class GroupHybridRuntime(
                 dispatchSlotEvent(slot, event)
             }) ?: GroupNetworkRuntime(context, endpoint, { writer.snapshot }, { event ->
                 dispatchSlotEvent(slot, event)
-            })
+            }, socketPolicy = GroupSocketDetectionPolicy.HybridAdmitted)
             localSlot = slot
             localNetwork = created
             block(created)
@@ -264,7 +264,7 @@ internal class GroupHybridRuntime(
                 dispatchSlotEvent(slot, event)
             }) ?: GroupNetworkRuntime(context, endpoint, { writer.snapshot }, { event ->
                 dispatchSlotEvent(slot, event)
-            })
+            }, socketPolicy = GroupSocketDetectionPolicy.HybridAdmitted)
             preconnectSlot = slot
             preconnectNetwork = created
             block(created)

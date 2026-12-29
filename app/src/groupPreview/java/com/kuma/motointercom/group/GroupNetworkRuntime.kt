@@ -52,7 +52,8 @@ internal class GroupNetworkRuntime(
     context: Context,
     private val endpoint: GroupAuthEndpoint,
     private val snapshot: () -> GroupSessionSnapshot,
-    private val dispatch: (GroupSessionEvent) -> Unit
+    private val dispatch: (GroupSessionEvent) -> Unit,
+    private val socketPolicy: GroupSocketDetectionPolicy = GroupSocketDetectionPolicy.Standard
 ) : GroupNetworkEffects {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -111,7 +112,8 @@ internal class GroupNetworkRuntime(
                     val socketHost = GroupSocketHost(descriptor, code, address, 8899,
                         { current(attempt) && wifiHost === adapter },
                         { authenticated(it, root, attempt) }, ::message, ::closed,
-                        { post { if (current(attempt)) dispatch(GroupSessionEvent.NetworkLost(attempt)) } })
+                        { post { if (current(attempt)) dispatch(GroupSessionEvent.NetworkLost(attempt)) } },
+                        socketPolicy)
                     server = socketHost; socketHost.start()
                     val description = GroupNetworkDescriptor(credentials, address.hostAddress!!, 8899)
                     bootstrap = GroupBootstrapHost(context, descriptor, code, { description },
@@ -163,7 +165,8 @@ internal class GroupNetworkRuntime(
                                     { authenticated(it, root, attempt) },
                                     ::message,
                                     ::closed,
-                                    { post { if (current(attempt)) dispatch(GroupSessionEvent.NetworkLost(attempt)) } }
+                                    { post { if (current(attempt)) dispatch(GroupSessionEvent.NetworkLost(attempt)) } },
+                                    socketPolicy
                                 )
                                 server = socketHost; socketHost.start()
                                 if (enableBleBootstrap) {
@@ -223,7 +226,8 @@ internal class GroupNetworkRuntime(
                 { authenticated(it, root, attempt) },
                 ::message,
                 ::closed,
-                { post { if (current(attempt)) dispatch(GroupSessionEvent.NetworkLost(attempt)) } }
+                { post { if (current(attempt)) dispatch(GroupSessionEvent.NetworkLost(attempt)) } },
+                socketPolicy
             )
             server = socketHost
             socketHost.start()
@@ -306,7 +310,8 @@ internal class GroupNetworkRuntime(
             InetSocketAddress(effect.match.network.hostAddress, effect.match.network.port), target::bindSocket,
             { current(networkAttempt) && client === adapter },
             { authenticated(it, effect.attempt, networkAttempt) }, ::message, ::closed,
-            { post { if (!stopped && client === adapter) dispatch(GroupSessionEvent.ControlFailed(effect.attempt)) } })
+            { post { if (!stopped && client === adapter) dispatch(GroupSessionEvent.ControlFailed(effect.attempt)) } },
+            socketPolicy)
         client = adapter; adapter.start()
     }
 
@@ -330,7 +335,8 @@ internal class GroupNetworkRuntime(
             { authenticated(it, attempt, networkAttempt) },
             ::message,
             ::closed,
-            { post { if (!stopped && client === adapter) dispatch(GroupSessionEvent.ControlFailed(attempt)) } }
+            { post { if (!stopped && client === adapter) dispatch(GroupSessionEvent.ControlFailed(attempt)) } },
+            socketPolicy
         )
         client = adapter
         adapter.start()

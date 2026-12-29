@@ -22,6 +22,27 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal fun groupNowMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 
+internal data class GroupSocketDetectionPolicy(
+    val heartbeatIntervalMs: Long = 2_000L,
+    val readIdleTimeoutMs: Long = 8_000L,
+    val writeBlockTimeoutMs: Long = 5_000L
+) {
+    init {
+        require(heartbeatIntervalMs > 0L) { "Heartbeat interval must be positive" }
+        require(readIdleTimeoutMs > 0L) { "Read-idle timeout must be positive" }
+        require(writeBlockTimeoutMs > 0L) { "Write-block timeout must be positive" }
+    }
+
+    companion object {
+        val Standard = GroupSocketDetectionPolicy()
+        val HybridAdmitted = GroupSocketDetectionPolicy(
+            heartbeatIntervalMs = 1_000L,
+            readIdleTimeoutMs = 4_000L,
+            writeBlockTimeoutMs = 3_000L
+        )
+    }
+}
+
 /** Owns socket+keys, not room state. All callbacks carry this object's unique channel identity. */
 internal class GroupSocketChannel internal constructor(
     private val socket: Socket,
@@ -31,7 +52,8 @@ internal class GroupSocketChannel internal constructor(
     private val isCurrent: () -> Boolean,
     private val onMessage: (GroupSocketChannel, ByteArray) -> Unit,
     private val onClosed: (GroupSocketChannel) -> Unit,
-    private val nowMs: () -> Long = ::groupNowMs
+    private val nowMs: () -> Long = ::groupNowMs,
+    private val policy: GroupSocketDetectionPolicy = GroupSocketDetectionPolicy.Standard
 ) : Closeable {
     val id: UUID = UUID.randomUUID()
     private val closed = AtomicBoolean(false)
@@ -41,6 +63,7 @@ internal class GroupSocketChannel internal constructor(
     private val lastRead = AtomicLong(created)
     private val writeStarted = AtomicLong(0)
     private val heartbeatQueued = AtomicBoolean(false)
+    private val heartbeatGeneration = AtomicLong(0L)
     private val output = DataOutputStream(socket.getOutputStream())
     private val writer = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64),
         { task -> Thread(task, "group-control-write").apply { isDaemon = true } }, ThreadPoolExecutor.AbortPolicy())
@@ -52,18 +75,52 @@ internal class GroupSocketChannel internal constructor(
         if (closed.get()) return@synchronized
         check(watchdog == null)
         watchdog = scheduler.scheduleAtFixedRate({
-        val now = nowMs()
-        if (!isCurrent() && !draining.get() || !admitted.get() && now - created >= 10_000 ||
-            now - lastRead.get() >= 8_000 || writeStarted.get().let { it != 0L && now - it >= 5_000 }) close()
+            val now = nowMs()
+            val admittedNow = admitted.get()
+            val readIdleTimeoutMs = if (admittedNow) {
+                policy.readIdleTimeoutMs
+            } else {
+                GroupSocketDetectionPolicy.Standard.readIdleTimeoutMs
+            }
+            val writeBlockTimeoutMs = if (admittedNow) {
+                policy.writeBlockTimeoutMs
+            } else {
+                GroupSocketDetectionPolicy.Standard.writeBlockTimeoutMs
+            }
+            if (!isCurrent() && !draining.get() || !admittedNow && now - created >= 10_000 ||
+                now - lastRead.get() >= readIdleTimeoutMs ||
+                writeStarted.get().let { it != 0L && now - it >= writeBlockTimeoutMs }) close()
         }, 100, 100, TimeUnit.MILLISECONDS)
-        heartbeat = scheduler.scheduleAtFixedRate({
-        if (heartbeatQueued.compareAndSet(false, true)) enqueue {
-            try { write(byteArrayOf(0)) } finally { heartbeatQueued.set(false) }
+        val heartbeatIntervalMs = if (admitted.get()) {
+            policy.heartbeatIntervalMs
+        } else {
+            GroupSocketDetectionPolicy.Standard.heartbeatIntervalMs
         }
-        }, 2, 2, TimeUnit.SECONDS)
+        scheduleHeartbeatLocked(heartbeatIntervalMs, heartbeatIntervalMs)
+    }
+    private fun scheduleHeartbeatLocked(initialDelayMs: Long, periodMs: Long) {
+        val generation = heartbeatGeneration.incrementAndGet()
+        heartbeat?.cancel(false)
+        heartbeat = scheduler.scheduleAtFixedRate({
+            if (heartbeatGeneration.get() != generation || closed.get()) return@scheduleAtFixedRate
+            if (heartbeatQueued.compareAndSet(false, true)) enqueue {
+                try {
+                    if (heartbeatGeneration.get() == generation) write(byteArrayOf(0))
+                } finally {
+                    heartbeatQueued.set(false)
+                }
+            }
+        }, initialDelayMs, periodMs, TimeUnit.MILLISECONDS)
     }
     val isClosed: Boolean get() = closed.get()
-    fun markAdmitted() { if (!closed.get() && isCurrent()) admitted.set(true) }
+    fun markAdmitted() {
+        if (closed.get() || !isCurrent() || !admitted.compareAndSet(false, true)) return
+        if (policy.heartbeatIntervalMs == GroupSocketDetectionPolicy.Standard.heartbeatIntervalMs) return
+        synchronized(timerLock) {
+            if (closed.get() || heartbeat == null) return
+            scheduleHeartbeatLocked(policy.heartbeatIntervalMs, policy.heartbeatIntervalMs)
+        }
+    }
 
     /** Builder runs on the same writer that assigns AEAD nonces and writes the frame. */
     fun send(build: (Long) -> ByteArray) = enqueue {
@@ -132,7 +189,11 @@ internal class GroupSocketChannel internal constructor(
         if (!closed.compareAndSet(false, true)) return
         // Socket first: a blocked writer/reader must wake before any key monitor is acquired.
         runCatching { socket.close() }
-        synchronized(timerLock) { watchdog?.cancel(false); heartbeat?.cancel(false) }
+        synchronized(timerLock) {
+            heartbeatGeneration.incrementAndGet()
+            watchdog?.cancel(false)
+            heartbeat?.cancel(false)
+        }
         writer.shutdownNow(); secure.close()
         runCatching { onClosed(this) }
     }
@@ -181,7 +242,8 @@ internal class GroupSocketHost(
     private val onAuthenticated: (GroupSocketChannel) -> Unit,
     private val onMessage: (GroupSocketChannel, ByteArray) -> Unit,
     private val onClosed: (GroupSocketChannel) -> Unit,
-    private val onError: () -> Unit
+    private val onError: () -> Unit,
+    private val policy: GroupSocketDetectionPolicy = GroupSocketDetectionPolicy.Standard
 ) : Closeable {
     private val closed = AtomicBoolean(false)
     private val socketLock = Any()
@@ -232,7 +294,7 @@ internal class GroupSocketHost(
             secure = GroupSocketPackets.authenticate(socket, context, GroupAuthRole.HOST, code) { !closed.get() && !socket.isClosed && isCurrent() }
             check(!closed.get() && !socket.isClosed && isCurrent())
             val channel = GroupSocketChannel(socket, context, secure, scheduler,
-                { !closed.get() && isCurrent() }, onMessage, onClosed)
+                { !closed.get() && isCurrent() }, onMessage, onClosed, policy = policy)
             secure = null
             connection = channel
             synchronized(socketLock) {
@@ -273,7 +335,8 @@ internal class GroupSocketClient(
     private val onAuthenticated: (GroupSocketChannel) -> Unit,
     private val onMessage: (GroupSocketChannel, ByteArray) -> Unit,
     private val onClosed: (GroupSocketChannel) -> Unit,
-    private val onFailed: () -> Unit
+    private val onFailed: () -> Unit,
+    private val policy: GroupSocketDetectionPolicy = GroupSocketDetectionPolicy.Standard
 ) : Closeable {
     private val closed = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
@@ -299,7 +362,7 @@ internal class GroupSocketClient(
             secure = GroupSocketPackets.authenticate(socket, context, GroupAuthRole.CLIENT, code) { !closed.get() && !socket.isClosed && isCurrent() }
             check(!closed.get() && !socket.isClosed && isCurrent())
             val connection = GroupSocketChannel(socket, context, secure, scheduler,
-                { !closed.get() && isCurrent() }, onMessage, onClosed)
+                { !closed.get() && isCurrent() }, onMessage, onClosed, policy = policy)
             secure = null; channel = connection
             check(!closed.get() && isCurrent())
             timeout.cancel(false)

@@ -191,7 +191,8 @@ internal class LoopbackFaultProxy : Closeable {
  */
 internal class SocketFaultHarness(
     private val nickname: String = "队员",
-    sendBufferSize: Int? = null
+    sendBufferSize: Int? = null,
+    private val policy: GroupSocketDetectionPolicy = GroupSocketDetectionPolicy.Standard
 ) : Closeable {
     private val hostDeviceId = UUID.fromString("11111111-1111-4111-8111-111111111111").toString()
     private val hostRuntimeId = UUID.fromString("11111111-1111-4111-8111-111111111112").toString()
@@ -256,7 +257,8 @@ internal class SocketFaultHarness(
                 hostClosedLatch.countDown()
             }
         },
-        onError = { failureCount.incrementAndGet() }
+        onError = { failureCount.incrementAndGet() },
+        policy = policy
     )
 
     private val client = GroupSocketClient(
@@ -282,7 +284,8 @@ internal class SocketFaultHarness(
                 clientClosedLatch.countDown()
             }
         },
-        onFailed = { failureCount.incrementAndGet() }
+        onFailed = { failureCount.incrementAndGet() },
+        policy = policy
     )
 
     val failures: Int get() = failureCount.get()
