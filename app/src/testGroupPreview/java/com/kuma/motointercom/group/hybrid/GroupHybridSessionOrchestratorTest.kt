@@ -2020,6 +2020,167 @@ class GroupHybridSessionOrchestratorTest {
         assertEquals(HybridMediaPhase.LOCAL_ACTIVE, fixture.orchestrator.currentMediaPhase)
     }
 
+    @Test
+    fun memberLocalChannelAdmitsOnlyAfterHostAuthorizedWelcomeOrRoster() {
+        val clock = Clock(950_000L)
+        val effects = mutableListOf<GroupHybridEffect>()
+        val members = listOf(hostMember(), peerMember())
+        val snapshot = hybridSnapshot(
+            revision = 1L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 1L,
+            members = members,
+            localCode = "123456",
+            rtcRoomId = null,
+            localP2pSsid = "DIRECT-mc-r1101",
+            localP2pPassphrase = "PassphraseR11",
+            localHostAddress = "192.168.49.1"
+        )
+        val orchestrator = newMemberOrchestrator(clock, effects, memberSupportsPreset = true)
+        orchestrator.dispatchInternal(GroupCloudStartRequestStart())
+        val op = effects.filterIsInstance<GroupHybridEffect.SubmitJoin>().single().operation
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.JoinSubmitted(
+                op,
+                CloudJoinSubmission.Admitted(CloudAdmittedSession(roomId, "sess-peer", clock.now + 3_600_000L, 1L, snapshot, null))
+            )
+        )
+        val joinDirect = effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single()
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkReady(1L, joinDirect.attempt, "192.168.49.1"))
+        assertTrue(effects.any { it is GroupHybridEffect.ConnectLocalDirect })
+
+        val channel = UUID.randomUUID()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalAuthenticated(1L, channel, memberAuthContext()))
+        assertTrue(effects.any {
+            it is GroupHybridEffect.SendLocal && it.channel == channel && it.build(1L) is GroupControl.Join
+        })
+        assertTrue("TCP authentication must not admit the local member channel", effects.none {
+            it is GroupHybridEffect.AdmitLocalChannel
+        })
+
+        effects.clear()
+        val waitingRoster = memberRoster(listOf(hostMember(), peerMember().copy(status = GroupMemberStatus.WAITING)))
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalControl(1L, channel, GroupControl.Roster(waitingRoster)))
+        assertTrue("A roster without an admitted self entry must not admit", effects.none {
+            it is GroupHybridEffect.AdmitLocalChannel
+        })
+
+        val forgedRoster = GroupRoster(
+            key = GroupRoomKey(roomId, rogueRun),
+            hostId = rogueId,
+            publication = 1L,
+            ended = false,
+            members = listOf(
+                GroupMember(GroupMemberLease(rogueId, rogueRun, 1, 1), role = GroupRole.OWNER),
+                peerMember()
+            ),
+            links = emptyList(),
+            names = emptyMap()
+        )
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalControl(1L, channel, GroupControl.Roster(forgedRoster)))
+        assertTrue("A roster from a foreign host must not admit", effects.none {
+            it is GroupHybridEffect.AdmitLocalChannel
+        })
+
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalControl(1L, channel, GroupControl.Roster(memberRoster(members))))
+        assertTrue(effects.any { it is GroupHybridEffect.AdmitLocalChannel && it.channel == channel && it.epoch == 1L })
+
+        effects.clear()
+        val welcomeChannel = UUID.randomUUID()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.LocalAuthenticated(1L, welcomeChannel, memberAuthContext().copy(handshakeId = UUID.randomUUID().toString()))
+        )
+        assertTrue("TCP authentication must not admit after reconnecting", effects.none {
+            it is GroupHybridEffect.AdmitLocalChannel
+        })
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.LocalControl(
+                1L,
+                welcomeChannel,
+                GroupControl.Welcome(peerMember().lease, memberRoster(members))
+            )
+        )
+        assertTrue(effects.any { it is GroupHybridEffect.AdmitLocalChannel && it.channel == welcomeChannel })
+    }
+
+    @Test
+    fun memberPreconnectChannelAdmitsOnlyAfterHostAuthorizedRoster() {
+        val clock = Clock(960_000L)
+        val effects = mutableListOf<GroupHybridEffect>()
+        val members = listOf(hostMember(), peerMember())
+        val cloudProbing = hybridSnapshot(
+            revision = 1L,
+            activeTransport = GroupTransport.CLOUD,
+            epoch = 2L,
+            reason = "LOCAL_LINK_LOST",
+            members = members,
+            localCode = null,
+            rtcRoomId = "mcr-r5_e2_pub",
+            localP2pSsid = "DIRECT-mc-ssid0001",
+            recoveryStage = GroupHybridRecoveryStage.PROBING
+        )
+        val orchestrator = newMemberOrchestrator(clock, effects, memberSupportsPreset = true)
+        orchestrator.dispatchInternal(GroupCloudStartRequestStart())
+        val op = effects.filterIsInstance<GroupHybridEffect.SubmitJoin>().single().operation
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.JoinSubmitted(
+                op,
+                CloudJoinSubmission.Admitted(
+                    CloudAdmittedSession(roomId, "sess-peer", clock.now + 3_600_000L, 1L, cloudProbing, tokenFor("mcr-r5_e2_pub", peerId, clock.now))
+                )
+            )
+        )
+        val rtcJoin = effects.filterIsInstance<GroupHybridEffect.JoinRtc>().single()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.Rtc(GroupRtcEvent.Joined, rtcJoin.attemptId))
+        val preconnectSnapshot = hybridSnapshot(
+            revision = 2L,
+            activeTransport = GroupTransport.CLOUD,
+            epoch = 2L,
+            reason = "LOCAL_LINK_LOST",
+            members = members,
+            localCode = "112233",
+            rtcRoomId = "mcr-r5_e2_pub",
+            localP2pSsid = "DIRECT-mc-ssid0001",
+            localP2pPassphrase = "PassphraseTest11",
+            localHostAddress = "192.168.49.1",
+            recoveryStage = GroupHybridRecoveryStage.PRECONNECTING
+        )
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.SnapshotApplied(op, preconnectSnapshot))
+        val joinPreconnect = effects.filterIsInstance<GroupHybridEffect.JoinPreconnectDirect>().single()
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.PreconnectNetworkReady(2L, joinPreconnect.attempt, "192.168.49.1")
+        )
+        assertTrue(effects.any { it is GroupHybridEffect.ConnectPreconnectDirect })
+
+        val channel = UUID.randomUUID()
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.PreconnectAuthenticated(2L, channel, memberAuthContext()))
+        assertTrue(effects.any {
+            it is GroupHybridEffect.SendPreconnect && it.channel == channel && it.build(1L) is GroupControl.Join
+        })
+        assertTrue("TCP authentication must not admit the preconnect member channel", effects.none {
+            it is GroupHybridEffect.AdmitPreconnectChannel
+        })
+
+        effects.clear()
+        val waitingRoster = memberRoster(listOf(hostMember(), peerMember().copy(status = GroupMemberStatus.WAITING)))
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.PreconnectControl(2L, channel, GroupControl.Roster(waitingRoster)))
+        assertTrue("A preconnect roster without admitted self must not admit", effects.none {
+            it is GroupHybridEffect.AdmitPreconnectChannel
+        })
+
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.PreconnectControl(2L, channel, GroupControl.Roster(memberRoster(members))))
+        assertTrue(effects.any { it is GroupHybridEffect.AdmitPreconnectChannel && it.channel == channel && it.epoch == 2L })
+    }
+
     private class Clock(var now: Long)
 
     private data class MemberFixture(

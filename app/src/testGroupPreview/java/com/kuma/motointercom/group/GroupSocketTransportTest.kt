@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 class GroupSocketTransportTest {
     @Test fun admissionDeadlineClosesSocketEvenWhenNoReadLoopIsRunning() {
@@ -106,5 +107,73 @@ class GroupSocketTransportTest {
         assertThrows(Exception::class.java) { GroupSocketPackets.header(header + 1) }
         assertThrows(Exception::class.java) { GroupSocketPackets.header(header.copyOf(10)) }
         assertEquals(context(40).room, GroupSocketPackets.header(header).room)
+    }
+    @Test fun admittedLoopbackChannelSurvivesPastAdmissionDeadlineAndExchangesControlMessages() {
+        val ready = CountDownLatch(1)
+        val admitted = CountDownLatch(1)
+        val hostReceivedAfterDeadline = CountDownLatch(1)
+        val clientReceivedAfterDeadline = CountDownLatch(1)
+        val failures = AtomicInteger()
+        val hostChannel = AtomicReference<GroupSocketChannel?>()
+        val clientChannel = AtomicReference<GroupSocketChannel?>()
+        val ctx = context(10)
+        val members = listOf(
+            GroupMember(GroupMemberLease(descriptor.host.deviceId, descriptor.host.runtimeId, 1, 1), role = GroupRole.OWNER),
+            GroupMember(GroupMemberLease(ctx.client.deviceId, ctx.client.runtimeId, 2, 1))
+        )
+        val roster = GroupRoster(
+            key = descriptor.room,
+            hostId = descriptor.host.deviceId,
+            publication = 1L,
+            ended = false,
+            members = members,
+            links = emptyList(),
+            names = mapOf(descriptor.host.deviceId to "队长", ctx.client.deviceId to "队员")
+        )
+        val host = GroupSocketHost(descriptor, code, InetAddress.getLoopbackAddress(), 0, { true }, {
+            hostChannel.set(it)
+            ready.countDown()
+        }, { channel, bytes ->
+            val control = GroupControlCodec.decode(bytes, System.currentTimeMillis())
+            when {
+                control is GroupControl.Join -> {
+                    channel.markAdmitted()
+                    channel.send { GroupControlCodec.encode(GroupControl.Roster(roster), System.currentTimeMillis()) }
+                }
+                control is GroupControl.Notice && control.code == GroupNoticeCode.PRIVATE_ENDED -> hostReceivedAfterDeadline.countDown()
+            }
+        }, {}, { failures.incrementAndGet() })
+        host.start()
+        val client = GroupSocketClient(ctx, code, InetSocketAddress(InetAddress.getLoopbackAddress(), host.localPort), {}, { true }, { channel ->
+            clientChannel.set(channel)
+            channel.send { GroupControlCodec.encode(GroupControl.Join("队员"), System.currentTimeMillis()) }
+        }, { channel, bytes ->
+            val control = GroupControlCodec.decode(bytes, System.currentTimeMillis())
+            when {
+                control is GroupControl.Roster && control.value.members.any {
+                    it.lease.deviceId == ctx.client.deviceId && it.status == GroupMemberStatus.ADMITTED
+                } -> {
+                    channel.markAdmitted()
+                    admitted.countDown()
+                }
+                control is GroupControl.Notice && control.code == GroupNoticeCode.PRIVATE_ENDED -> clientReceivedAfterDeadline.countDown()
+            }
+        }, {}, { failures.incrementAndGet() })
+        try {
+            client.start()
+            assertTrue(ready.await(15, TimeUnit.SECONDS))
+            assertTrue(admitted.await(5, TimeUnit.SECONDS))
+            Thread.sleep(10_600)
+            assertFalse("Admitted host channel must survive the admission deadline", hostChannel.get()!!.isClosed)
+            assertFalse("Admitted client channel must survive the admission deadline", clientChannel.get()!!.isClosed)
+            hostChannel.get()!!.send { GroupControlCodec.encode(GroupControl.Notice(GroupNoticeCode.PRIVATE_ENDED), System.currentTimeMillis()) }
+            assertTrue(clientReceivedAfterDeadline.await(5, TimeUnit.SECONDS))
+            clientChannel.get()!!.send { GroupControlCodec.encode(GroupControl.Notice(GroupNoticeCode.PRIVATE_ENDED), System.currentTimeMillis()) }
+            assertTrue(hostReceivedAfterDeadline.await(5, TimeUnit.SECONDS))
+            assertEquals(0, failures.get())
+        } finally {
+            client.close()
+            host.close()
+        }
     }
 }

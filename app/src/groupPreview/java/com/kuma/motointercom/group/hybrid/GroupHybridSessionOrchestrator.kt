@@ -1641,10 +1641,20 @@ internal class GroupHybridSessionOrchestrator(
         if (channelId != localClientChannel) return
         when (control) {
             is GroupControl.Welcome -> {
-                applyLocalRosterFromHost(control.roster)
+                val self = control.member
+                if (self.deviceId == endpoint.deviceId && self.runtimeId == endpoint.runtimeId &&
+                    control.roster.members.any { it.lease == self && it.status == GroupMemberStatus.ADMITTED } &&
+                    hostAuthorizedRoster(control.roster)
+                ) {
+                    applyLocalRosterFromHost(control.roster)
+                    output += GroupHybridEffect.AdmitLocalChannel(epoch, channelId)
+                }
             }
             is GroupControl.Roster -> {
-                applyLocalRosterFromHost(control.value)
+                if (hostAuthorizedRoster(control.value)) {
+                    applyLocalRosterFromHost(control.value)
+                    output += GroupHybridEffect.AdmitLocalChannel(epoch, channelId)
+                }
             }
             is GroupControl.Signal -> {
                 val body = control.frame.message
@@ -1671,6 +1681,19 @@ internal class GroupHybridSessionOrchestrator(
             }
             else -> Unit
         }
+    }
+
+    private fun hostAuthorizedRoster(roster: GroupRoster): Boolean {
+        if (roster.ended) return false
+        val transport = currentPayload?.hybridTransport ?: return false
+        val hostMember = currentLocalHostMember() ?: return false
+        if (hostMember.status != GroupMemberStatus.ADMITTED) return false
+        if (roster.hostId != hostMember.lease.deviceId) return false
+        if (roster.key != GroupRoomKey(transport.localRoomInstanceId, hostMember.lease.runtimeId)) return false
+        val self = roster.members.singleOrNull {
+            it.lease.deviceId == endpoint.deviceId && it.lease.runtimeId == endpoint.runtimeId
+        } ?: return false
+        return self.status == GroupMemberStatus.ADMITTED
     }
 
     private fun applyLocalRosterFromHost(roster: GroupRoster) {
@@ -2122,10 +2145,13 @@ internal class GroupHybridSessionOrchestrator(
         } else if (event.channel == preconnectClientChannel) {
             when (val control = event.message) {
                 is GroupControl.Roster -> {
-                    preconnectLatestRoster = control.value
-                    preconnectClientConnected = true
-                    preconnectControlReady = true
-                    reportLocalStatusNow(force = true)
+                    if (hostAuthorizedRoster(control.value)) {
+                        preconnectLatestRoster = control.value
+                        preconnectClientConnected = true
+                        preconnectControlReady = true
+                        output += GroupHybridEffect.AdmitPreconnectChannel(event.epoch, event.channel)
+                        reportLocalStatusNow(force = true)
+                    }
                 }
                 is GroupControl.Refused -> handlePreconnectFailure(event.epoch, "本地预连被主机拒绝")
                 else -> Unit
