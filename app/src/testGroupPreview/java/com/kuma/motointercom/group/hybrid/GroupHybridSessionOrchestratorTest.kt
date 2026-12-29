@@ -814,7 +814,7 @@ class GroupHybridSessionOrchestratorTest {
     }
 
     @Test
-    fun hostPeerDropGraceIsSevenSecondsAndAudioJitterRestartsInPlaceWithoutSwitchingToCloud() {
+    fun hostMediaJitterRestartsInPlaceThenEscalatesAfterBudgetExhausted() {
         var now = 20_000L
         val effects = mutableListOf<GroupHybridEffect>()
         val orchestrator = GroupHybridSessionOrchestrator(
@@ -862,18 +862,20 @@ class GroupHybridSessionOrchestratorTest {
         now += 1_000L
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalMediaFailed(1L, lease3))
         assertTrue(effects.none { it is GroupHybridEffect.OpenLocalMedia })
-        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+        assertTrue(effects.none { it is GroupHybridEffect.StopLocalTransportAndMedia })
+        val switch = effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
+        assertEquals(GroupTransport.CLOUD, switch.target)
+        assertEquals("LOCAL_LINK_LOST", switch.reason)
+        assertEquals(HybridMediaPhase.LOCAL_ACTIVE, orchestrator.currentMediaPhase)
 
         effects.clear()
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, peerChannel))
         now += 6_000L
         orchestrator.dispatch(GroupSessionEvent.Tick)
-        assertTrue("Host must wait full 7s before fallback", effects.none { it is GroupHybridEffect.SwitchTransport })
+        assertTrue("Host peer drop must not duplicate an in-flight fallback", effects.none { it is GroupHybridEffect.SwitchTransport })
         now += 1_000L
         orchestrator.dispatch(GroupSessionEvent.Tick)
-        val sw = effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
-        assertEquals(GroupTransport.CLOUD, sw.target)
-        assertEquals("LOCAL_LINK_LOST", sw.reason)
+        assertTrue("Same-epoch peer drop fallback must stay deduped", effects.none { it is GroupHybridEffect.SwitchTransport })
     }
 
     @Test

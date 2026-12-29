@@ -313,6 +313,8 @@ internal class GroupHybridSessionOrchestrator(
     private var localRescueFallbackReason = "LOCAL_LINK_LOST"
     private var localRescueFallbackMessage = "本地直连已断开，正在整组切至云端兜底"
     private val localMediaRestartTimestamps = mutableMapOf<GroupPair, ArrayDeque<Long>>()
+    private val localMediaExhaustedLinks = mutableMapOf<GroupPair, GroupLinkLease>()
+    private val lastLocalMediaFailedLink = mutableMapOf<GroupPair, GroupLinkLease>()
     private var localControlSequence = 0L
     private var localPublication = 0L
     private var nextLinkGeneration = 1L
@@ -1112,7 +1114,7 @@ internal class GroupHybridSessionOrchestrator(
         localClientMatch = null
         localConnectDeadlineMs = 0L
         clearLocalRescueState()
-        localMediaRestartTimestamps.clear()
+        clearLocalMediaRecoveryState()
         hostPeerChannels.clear()
         hostChannelToPeer.clear()
         hostUnadmittedChannels.clear()
@@ -1165,7 +1167,7 @@ internal class GroupHybridSessionOrchestrator(
         localSelfAudioAvailable = false
         lastReportedLocalReady = false
         clearLocalRescueState()
-        localMediaRestartTimestamps.clear()
+        clearLocalMediaRecoveryState()
         hostPeerChannels.clear()
         hostChannelToPeer.clear()
         hostUnadmittedChannels.clear()
@@ -1520,6 +1522,15 @@ internal class GroupHybridSessionOrchestrator(
                 output += GroupHybridEffect.CloseLocalChannel(event.epoch, event.channel)
                 return
             }
+            val previousChannel = localClientChannel
+            if (previousChannel != event.channel) {
+                clearLocalMediaRecoveryState()
+                if (previousChannel != null) {
+                    clientLocalLinks = emptyList()
+                    localClientConnected = false
+                    reconcileLocalMedia()
+                }
+            }
             localClientChannel = event.channel
             sendLocalControl(event.epoch, event.channel, GroupControl.Join(nickname))
         }
@@ -1557,15 +1568,19 @@ internal class GroupHybridSessionOrchestrator(
                 output += GroupHybridEffect.CloseLocalChannel(epoch, channelId)
                 return
             }
-            hostPeerChannels[peerEndpoint.deviceId]?.let { prior ->
-                if (prior != channelId) {
-                    hostChannelToPeer.remove(prior)
-                    output += GroupHybridEffect.CloseLocalChannel(epoch, prior)
+            val peerId = peerEndpoint.deviceId
+            val previousChannel = hostPeerChannels[peerId]
+            if (previousChannel != channelId) {
+                if (previousChannel != null) {
+                    hostChannelToPeer.remove(previousChannel)
+                    output += GroupHybridEffect.CloseLocalChannel(epoch, previousChannel)
+                    hostLocalLinks.keys.removeAll { it.first == peerId || it.second == peerId }
                 }
+                clearLocalMediaRecoveryStateForPeer(peerId)
             }
-            hostPeerChannels[peerEndpoint.deviceId] = channelId
-            hostChannelToPeer[channelId] = peerEndpoint.deviceId
-            hostPeerDropDeadlines.remove(peerEndpoint.deviceId)
+            hostPeerChannels[peerId] = channelId
+            hostChannelToPeer[channelId] = peerId
+            hostPeerDropDeadlines.remove(peerId)
             output += GroupHybridEffect.AdmitLocalChannel(epoch, channelId)
             reconcileHostLocalAuthority()
             reconcileLocalMedia()
@@ -1584,7 +1599,9 @@ internal class GroupHybridSessionOrchestrator(
         when (val body = frame.message) {
             is GroupMessage.AudioAvailable -> {
                 hostLocalAudio[existingPeerId] = body.available
-                if (!body.available) {
+                if (body.available) {
+                    clearLocalMediaRecoveryStateForPeer(existingPeerId)
+                } else {
                     hostLocalLinks.entries.removeAll { it.key.first == existingPeerId || it.key.second == existingPeerId }
                 }
                 reconcileHostLocalAuthority()
@@ -1593,6 +1610,7 @@ internal class GroupHybridSessionOrchestrator(
             is GroupMessage.LinkConfirmed -> {
                 val link = hostLocalLinks[body.link.pair]
                 if (link != null && link.lease == body.link && existingPeerId in listOf(body.link.pair.first, body.link.pair.second)) {
+                    clearLocalMediaRecoveryState(body.link.pair)
                     hostLocalLinks[body.link.pair] = link.copy(confirmedBy = link.confirmedBy + existingPeerId)
                     broadcastLocalRoster(epoch)
                     reconcileLocalMedia()
@@ -1602,10 +1620,8 @@ internal class GroupHybridSessionOrchestrator(
                 val pair = body.link.pair
                 val current = hostLocalLinks[pair]
                 if (current?.lease == body.link && existingPeerId in listOf(pair.first, pair.second)) {
-                    if (canRestartLocalMediaPair(pair, nowMs())) {
-                        hostLocalLinks.remove(pair)
-                        reconcileHostLocalAuthority()
-                        reconcileLocalMedia()
+                    if (canRestartLocalMediaPair(pair, body.link, nowMs())) {
+                        restartLocalMediaPair(epoch, pair, body.link)
                     }
                 }
             }
@@ -1718,6 +1734,7 @@ internal class GroupHybridSessionOrchestrator(
             }
             hostLocalAudio.remove(peerId)
             hostLocalLinks.entries.removeAll { it.key.first == peerId || it.key.second == peerId }
+            clearLocalMediaRecoveryStateForPeer(peerId)
             reconcileHostLocalAuthority()
             reconcileLocalMedia()
             val payload = currentPayload ?: return
@@ -1731,6 +1748,7 @@ internal class GroupHybridSessionOrchestrator(
             localClientChannel = null
             localClientConnected = false
             clientLocalLinks = emptyList()
+            clearLocalMediaRecoveryState()
             reconcileLocalMedia()
             handleLocalDisruption(
                 epoch = event.epoch,
@@ -1942,6 +1960,7 @@ internal class GroupHybridSessionOrchestrator(
 
     private fun handleLocalAudioAvailable(event: GroupHybridInternalEvent.LocalAudioAvailable) {
         if (mediaPhase != HybridMediaPhase.LOCAL_ACTIVE || event.epoch != activeLocalEpoch) return
+        if (event.available) clearLocalMediaRecoveryState()
         localSelfAudioAvailable = event.available
         if (!event.available) activeSpeakerIds = emptySet()
         if (isCurrentLocalHost()) {
@@ -1995,14 +2014,14 @@ internal class GroupHybridSessionOrchestrator(
         if (isCurrentLocalHost()) {
             val link = hostLocalLinks[event.evidence.lease.link.pair]
             if (link != null && link.lease == event.evidence.lease.link && endpoint.deviceId !in link.confirmedBy) {
-                localMediaRestartTimestamps.remove(event.evidence.lease.link.pair)
+                clearLocalMediaRecoveryState(event.evidence.lease.link.pair)
                 hostLocalLinks[event.evidence.lease.link.pair] = link.copy(confirmedBy = link.confirmedBy + endpoint.deviceId)
                 broadcastLocalRoster(event.epoch)
             }
         } else {
             val channelId = localClientChannel ?: return
             val hostMember = currentLocalHostMember() ?: return
-            localMediaRestartTimestamps.remove(event.evidence.lease.link.pair)
+            clearLocalMediaRecoveryState(event.evidence.lease.link.pair)
             sendLocalSignal(event.epoch, channelId, hostMember.lease, GroupMessage.LinkConfirmed(event.evidence.lease.link))
         }
     }
@@ -2020,12 +2039,28 @@ internal class GroupHybridSessionOrchestrator(
     }
 
     private fun handleLocalMediaFailed(event: GroupHybridInternalEvent.LocalMediaFailed) {
-        if (mediaPhase != HybridMediaPhase.LOCAL_ACTIVE || event.epoch != activeLocalEpoch) return
-        val pair = event.lease.link.pair
-        if (!canRestartLocalMediaPair(pair, nowMs())) return
+        val pair = resolveCurrentLocalMediaPair(event.epoch, event.lease) ?: return
+        val link = event.lease.link
+        if (lastLocalMediaFailedLink[pair] == link) return
+        lastLocalMediaFailedLink[pair] = link
+        if (!canRestartLocalMediaPair(pair, link, nowMs())) return
+        restartLocalMediaPair(event.epoch, pair, link)
+    }
+
+    private fun resolveCurrentLocalMediaPair(epoch: Long, lease: GroupMediaLease): GroupPair? {
+        if (mediaPhase != HybridMediaPhase.LOCAL_ACTIVE || epoch != activeLocalEpoch) return null
+        if (lease.local.deviceId != endpoint.deviceId) return null
+        if (openedLocalLeases[lease.peer.deviceId] != lease) return null
+        val view = effectiveLocalView() ?: return null
+        if (!lease.matches(view, participation)) return null
+        return lease.link.pair
+    }
+
+    private fun restartLocalMediaPair(epoch: Long, pair: GroupPair, link: GroupLinkLease) {
+        if (mediaPhase != HybridMediaPhase.LOCAL_ACTIVE || epoch != activeLocalEpoch) return
         if (isCurrentLocalHost()) {
             val current = hostLocalLinks[pair]
-            if (current?.lease == event.lease.link) {
+            if (current?.lease == link) {
                 hostLocalLinks.remove(pair)
                 reconcileHostLocalAuthority()
                 reconcileLocalMedia()
@@ -2033,18 +2068,59 @@ internal class GroupHybridSessionOrchestrator(
         } else {
             val channelId = localClientChannel ?: return
             val hostMember = currentLocalHostMember() ?: return
-            sendLocalSignal(event.epoch, channelId, hostMember.lease, GroupMessage.RestartLink(event.lease.link))
+            sendLocalSignal(epoch, channelId, hostMember.lease, GroupMessage.RestartLink(link))
         }
     }
 
-    private fun canRestartLocalMediaPair(pair: GroupPair, now: Long): Boolean {
+    private fun canRestartLocalMediaPair(pair: GroupPair, link: GroupLinkLease, now: Long): Boolean {
+        val exhausted = localMediaExhaustedLinks[pair]
+        if (exhausted != null) {
+            if (exhausted == link) return false
+            clearLocalMediaRecoveryState(pair)
+        }
         val history = localMediaRestartTimestamps.getOrPut(pair) { ArrayDeque() }
         while (history.isNotEmpty() && now - history.first() > LOCAL_MEDIA_RESTART_WINDOW_MS) {
             history.removeFirst()
         }
-        if (history.size >= LOCAL_MEDIA_RESTART_MAX_COUNT) return false
+        if (history.size >= LOCAL_MEDIA_RESTART_MAX_COUNT) {
+            localMediaExhaustedLinks[pair] = link
+            return false
+        }
         history.addLast(now)
         return true
+    }
+
+    private fun hasExhaustedCurrentLocalMedia(): Boolean {
+        if (localMediaExhaustedLinks.isEmpty()) return false
+        val view = effectiveLocalView() ?: return false
+        for ((pair, exhaustedLink) in localMediaExhaustedLinks) {
+            val peerId = when (endpoint.deviceId) {
+                pair.first -> pair.second
+                pair.second -> pair.first
+                else -> continue
+            }
+            val lease = openedLocalLeases[peerId] ?: continue
+            if (lease.link == exhaustedLink && lease.matches(view, participation)) return true
+        }
+        return false
+    }
+
+    private fun clearLocalMediaRecoveryState() {
+        localMediaRestartTimestamps.clear()
+        localMediaExhaustedLinks.clear()
+        lastLocalMediaFailedLink.clear()
+    }
+
+    private fun clearLocalMediaRecoveryState(pair: GroupPair) {
+        localMediaRestartTimestamps.remove(pair)
+        localMediaExhaustedLinks.remove(pair)
+        lastLocalMediaFailedLink.remove(pair)
+    }
+
+    private fun clearLocalMediaRecoveryStateForPeer(peerId: String) {
+        localMediaRestartTimestamps.keys.removeAll { it.first == peerId || it.second == peerId }
+        localMediaExhaustedLinks.keys.removeAll { it.first == peerId || it.second == peerId }
+        lastLocalMediaFailedLink.keys.removeAll { it.first == peerId || it.second == peerId }
     }
 
     private fun handlePreconnectHostReady(event: GroupHybridInternalEvent.PreconnectHostReady) {
@@ -2316,7 +2392,7 @@ internal class GroupHybridSessionOrchestrator(
         localSelfAudioAvailable = false
         lastReportedLocalReady = false
         clearLocalRescueState()
-        localMediaRestartTimestamps.clear()
+        clearLocalMediaRecoveryState()
         hostPeerChannels.clear()
         hostChannelToPeer.clear()
         hostUnadmittedChannels.clear()
@@ -2566,6 +2642,7 @@ internal class GroupHybridSessionOrchestrator(
             )
             desiredRevs[peerId] = selfMember.channelRevision to peerMember.channelRevision
         }
+        val previousRevs = openedLocalChannelRevs.toMap()
         for ((peerId, activeLease) in openedLocalLeases.toMap()) {
             if (desired[peerId] != activeLease || openedLocalChannelRevs[peerId] != desiredRevs[peerId]) {
                 openedLocalLeases.remove(peerId)
@@ -2577,6 +2654,12 @@ internal class GroupHybridSessionOrchestrator(
         val openingFirst = openedLocalLeases.isEmpty() && desired.isNotEmpty()
         for ((peerId, desiredLease) in desired) {
             if (openedLocalLeases[peerId] != desiredLease || openedLocalChannelRevs[peerId] != desiredRevs[peerId]) {
+                val pair = desiredLease.link.pair
+                val channelChanged = previousRevs[peerId]?.let { it != desiredRevs[peerId] } == true
+                val exhaustedLink = localMediaExhaustedLinks[pair]
+                if (channelChanged || (exhaustedLink != null && exhaustedLink != desiredLease.link)) {
+                    clearLocalMediaRecoveryState(pair)
+                }
                 openedLocalLeases[peerId] = desiredLease
                 openedLocalChannelRevs[peerId] = desiredRevs.getValue(peerId)
                 val offerer = endpoint.deviceId == desiredLease.link.pair.first
@@ -2884,6 +2967,10 @@ internal class GroupHybridSessionOrchestrator(
         val transport = payload.hybridTransport ?: return
         if (transport.active != GroupTransport.LOCAL || mediaPhase != HybridMediaPhase.LOCAL_ACTIVE) return
         if (transport.epoch != activeLocalEpoch) return
+        if (hasExhaustedCurrentLocalMedia()) {
+            requestAutomaticFallback("LOCAL_LINK_LOST", "本地媒体连续失败，正在整组切至云端兜底")
+            return
+        }
         if (!isCurrentLocalHost()) {
             if (localClientEstablished && localClientDropDeadlineMs > 0L && !localClientConnected && now >= localClientDropDeadlineMs) {
                 requestAutomaticFallback(localRescueFallbackReason, localRescueFallbackMessage)
@@ -3062,6 +3149,7 @@ internal class GroupHybridSessionOrchestrator(
         localClientChannel = null
         localConnectDeadlineMs = 0L
         clearLocalRescueState()
+        clearLocalMediaRecoveryState()
         hostPeerDropDeadlines.clear()
         rtcToken = null
         rtcRefreshInFlight = false
