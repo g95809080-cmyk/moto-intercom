@@ -299,10 +299,12 @@ internal class GroupHybridSessionOrchestrator(
     private var localHostFrequencyMhz: Int? = null
     private var localClientChannel: UUID? = null
     private var localClientConnected = false
+    private var localClientEstablished = false
     private var localClientNetworkReady = false
     private var localClientDirectHostAddress: String? = null
     private var localClientMatch: GroupBootstrapMatch? = null
     private var localConnectDeadlineMs = 0L
+    private var localClientDropDeadlineMs = 0L
     private var localRescueStartedAtMs = 0L
     private var localRescueAttempts = 0
     private var localRescueDirectCount = 0
@@ -375,6 +377,7 @@ internal class GroupHybridSessionOrchestrator(
     private var lastReportedControlReady = false
 
     private var fallbackRequestedEpoch: Long? = null
+    private var suppressDeadlineEvaluation = false
     private var manualSwitchInFlight = false
     private var lastTransport: GroupTransport? = null
     private var lastTransportEpoch = 0L
@@ -406,6 +409,11 @@ internal class GroupHybridSessionOrchestrator(
                 val op = operation
                 if (op != null) joinCancellation?.next(nowMs())?.let { output += GroupHybridEffect.CancelJoinRequest(op, it) }
                 syncTransportAndMedia()
+                if (suppressDeadlineEvaluation) {
+                    suppressDeadlineEvaluation = false
+                } else {
+                    evaluateLocalFallbackDeadlines(nowMs())
+                }
                 syncRtcAllowedUsers()
                 syncProximityProbe()
                 syncCloudPreconnect()
@@ -1098,6 +1106,7 @@ internal class GroupHybridSessionOrchestrator(
         localHostFrequencyMhz = null
         localClientChannel = null
         localClientConnected = false
+        localClientEstablished = false
         localClientNetworkReady = false
         localClientDirectHostAddress = null
         localClientMatch = null
@@ -1149,6 +1158,7 @@ internal class GroupHybridSessionOrchestrator(
         localHostFrequencyMhz = null
         localClientChannel = null
         localClientConnected = false
+        localClientEstablished = false
         localClientNetworkReady = false
         localClientDirectHostAddress = null
         localClientMatch = null
@@ -1665,6 +1675,7 @@ internal class GroupHybridSessionOrchestrator(
 
     private fun applyLocalRosterFromHost(roster: GroupRoster) {
                 localClientConnected = true
+                localClientEstablished = true
                 localConnectDeadlineMs = 0L
                 clearLocalRescueState()
                 clientLocalLinks = roster.links
@@ -1691,9 +1702,7 @@ internal class GroupHybridSessionOrchestrator(
                 it.lease.deviceId == peerId && it.status == GroupMemberStatus.ADMITTED
             }
             if (peer != null) {
-                val fast = peer.supportsFastP2p && payload.hybridTransport?.let { routeAPresetFor(it) } != null
-                val grace = if (fast) LOCAL_PEER_DROP_GRACE_MS else LEGACY_PEER_DROP_GRACE_MS
-                hostPeerDropDeadlines[peerId] = nowMs() + grace
+                hostPeerDropDeadlines[peerId] = nowMs() + LOCAL_PEER_DROP_GRACE_MS
             }
         } else if (event.channel == localClientChannel) {
             localClientChannel = null
@@ -1726,6 +1735,10 @@ internal class GroupHybridSessionOrchestrator(
             } else {
                 requestAutomaticFallback(reason, errorMessage)
             }
+            return
+        }
+        if (localClientEstablished) {
+            handleEstablishedClientDisruption(epoch, networkStillUp, reason, errorMessage, refreshMatch)
             return
         }
         if (!networkStillUp) {
@@ -1770,6 +1783,60 @@ internal class GroupHybridSessionOrchestrator(
         }
     }
 
+    private fun handleEstablishedClientDisruption(
+        epoch: Long,
+        networkStillUp: Boolean,
+        reason: String,
+        errorMessage: String,
+        refreshMatch: Boolean
+    ) {
+        if (!networkStillUp) localClientNetworkReady = false
+        localClientConnected = false
+        localConnectDeadlineMs = 0L
+        val now = nowMs()
+        val first = localClientDropDeadlineMs == 0L
+        if (first) {
+            localRescueStartedAtMs = now
+            localRescueAttempts = 0
+            localRescueDirectCount = 0
+            retryingCachedNetwork = false
+            localRescueNextRetryAtMs = 0L
+            localRescueFallbackReason = reason
+            localRescueFallbackMessage = errorMessage
+            localClientDropDeadlineMs = now + LOCAL_MEMBER_FALLBACK_DEADLINE_MS
+        }
+        if (!cloudOffline && now >= localClientDropDeadlineMs) {
+            requestAutomaticFallback(localRescueFallbackReason, localRescueFallbackMessage)
+            return
+        }
+        val expiredMatch = refreshMatch && retryingCachedNetwork
+        if (refreshMatch) {
+            localClientMatch = null
+            retryingCachedNetwork = false
+        }
+        if (first) {
+            triggerMemberLocalRescueAttempt(epoch, preferTcpOnly = networkStillUp, now = now)
+            return
+        }
+        if (expiredMatch) {
+            if (cloudOffline || localRescueAttempts < LOCAL_SELF_RESCUE_MAX_ATTEMPTS) {
+                triggerMemberLocalRescueAttempt(epoch, preferTcpOnly = false, now = now)
+            } else {
+                message = "本地直连短暂中断，等待云端兜底…"
+            }
+            return
+        }
+        if (now >= localRescueNextRetryAtMs) {
+            if (cloudOffline || localRescueAttempts < LOCAL_SELF_RESCUE_MAX_ATTEMPTS) {
+                triggerMemberLocalRescueAttempt(epoch, preferTcpOnly = networkStillUp, now = now)
+            } else {
+                message = "本地直连短暂中断，等待云端兜底…"
+            }
+        } else {
+            message = "本地直连短暂中断，等待静默本地自救（${localRescueAttempts.coerceAtMost(LOCAL_SELF_RESCUE_MAX_ATTEMPTS)}/${LOCAL_SELF_RESCUE_MAX_ATTEMPTS}）…"
+        }
+    }
+
     private fun triggerMemberLocalRescueAttempt(epoch: Long, preferTcpOnly: Boolean, now: Long) {
         val transport = currentPayload?.hybridTransport ?: return
         val codeString = transport.localCode ?: return
@@ -1778,7 +1845,12 @@ internal class GroupHybridSessionOrchestrator(
         if (!cloudOffline) {
             localRescueAttempts += 1
         }
-        localRescueNextRetryAtMs = now + LOCAL_SELF_RESCUE_RETRY_INTERVAL_MS
+        val retryInterval = if (localClientEstablished) {
+            LOCAL_MEMBER_LOSS_RESCUE_INTERVAL_MS
+        } else {
+            LOCAL_SELF_RESCUE_RETRY_INTERVAL_MS
+        }
+        localRescueNextRetryAtMs = now + retryInterval
         val shownAttempt = localRescueAttempts.coerceIn(1, LOCAL_SELF_RESCUE_MAX_ATTEMPTS)
         message = if (cloudOffline) {
             "无公网信号，正在本地持续静默重连…"
@@ -1819,6 +1891,16 @@ internal class GroupHybridSessionOrchestrator(
         if (preset != null) {
             localRescueDirectCount += 1
             output += GroupHybridEffect.JoinLocalDirect(epoch, attempt, preset, transport.localHostAddress)
+        } else if (localClientEstablished) {
+            val match = localClientMatch
+            retryingCachedNetwork = match != null
+            if (match == null) {
+                val searchAttempt = UUID.randomUUID()
+                localAttempt = searchAttempt
+                output += GroupHybridEffect.StartLocalSearch(epoch, searchAttempt, endpoint, joinCode)
+            } else {
+                output += GroupHybridEffect.JoinLocalNetwork(epoch, attempt, match)
+            }
         } else {
             // BLE discovery and the cached Wi-Fi request each need their own window.
             localRescueNextRetryAtMs = Long.MAX_VALUE
@@ -2200,6 +2282,7 @@ internal class GroupHybridSessionOrchestrator(
         localHostFrequencyMhz = if (promotedHost) savedHostFreq else null
         localClientChannel = if (promotedHost) null else savedClientChannel
         localClientConnected = !promotedHost && savedClientChannel != null
+        localClientEstablished = !promotedHost && savedClientChannel != null
         localClientNetworkReady = !promotedHost && savedClientChannel != null
         localClientDirectHostAddress = if (promotedHost) null else savedHostAddress
         localClientMatch = null
@@ -2284,6 +2367,7 @@ internal class GroupHybridSessionOrchestrator(
         localRescueDirectCount = 0
         retryingCachedNetwork = false
         localRescueNextRetryAtMs = 0L
+        localClientDropDeadlineMs = 0L
     }
 
     private fun routeAPresetFor(
@@ -2624,6 +2708,7 @@ internal class GroupHybridSessionOrchestrator(
             return
         }
         if (event.action == "switch_transport") {
+            suppressDeadlineEvaluation = true
             manualSwitchInFlight = false
             if (event.error.code == "TRANSPORT_CONFLICT") {
                 fallbackRequestedEpoch = null
@@ -2719,12 +2804,19 @@ internal class GroupHybridSessionOrchestrator(
             scheduleEventPoll()
         }
 
-        val payload = currentPayload ?: return
-        val transport = payload.hybridTransport ?: return
+        val transport = currentPayload?.hybridTransport ?: return
         if (transport.active == GroupTransport.LOCAL && mediaPhase == HybridMediaPhase.LOCAL_ACTIVE) {
             if (!isCurrentLocalHost() && !localClientConnected) {
                 val activeEpoch = activeLocalEpoch
-                if (localRescueStartedAtMs > 0L && activeEpoch != null) {
+                if (localClientEstablished && localClientDropDeadlineMs > 0L && activeEpoch != null) {
+                    if (now >= localRescueNextRetryAtMs && (cloudOffline || localRescueAttempts < LOCAL_SELF_RESCUE_MAX_ATTEMPTS)) {
+                        if (retryingCachedNetwork) {
+                            localClientMatch = null
+                            retryingCachedNetwork = false
+                        }
+                        triggerMemberLocalRescueAttempt(activeEpoch, preferTcpOnly = false, now = now)
+                    }
+                } else if (!localClientEstablished && localRescueStartedAtMs > 0L && activeEpoch != null) {
                     val legacyTimeout = localRescueNextRetryAtMs == Long.MAX_VALUE && now >= localConnectDeadlineMs
                     if (legacyTimeout && (retryingCachedNetwork || cloudOffline)) {
                         localClientMatch = null
@@ -2738,23 +2830,10 @@ internal class GroupHybridSessionOrchestrator(
                             requestAutomaticFallback(localRescueFallbackReason, localRescueFallbackMessage)
                         }
                     }
-                } else if (localConnectDeadlineMs > 0L && now >= localConnectDeadlineMs) {
+                } else if (!localClientEstablished && localConnectDeadlineMs > 0L && now >= localConnectDeadlineMs) {
                     localConnectDeadlineMs = 0L
                     if (!cloudOffline) {
                         requestAutomaticFallback("LOCAL_UNAVAILABLE", "本地直连超时，正在整组切至云端兜底")
-                    }
-                }
-            } else if (isCurrentLocalHost()) {
-                val expiredPeer = hostPeerDropDeadlines.entries.firstOrNull { now >= it.value }?.key
-                if (expiredPeer != null) {
-                    val stillAdmitted = payload.view.members.any {
-                        it.lease.deviceId == expiredPeer && it.status == GroupMemberStatus.ADMITTED
-                    }
-                    if (!stillAdmitted || expiredPeer in hostPeerChannels) {
-                        hostPeerDropDeadlines.remove(expiredPeer)
-                    } else if (!cloudOffline) {
-                        hostPeerDropDeadlines.remove(expiredPeer)
-                        requestAutomaticFallback("LOCAL_LINK_LOST", "有队友离开本地直连范围，正在整组切至云端兜底")
                     }
                 }
             }
@@ -2770,6 +2849,29 @@ internal class GroupHybridSessionOrchestrator(
             ) {
                 reportLocalStatusNow(force = false)
             }
+        }
+    }
+
+    private fun evaluateLocalFallbackDeadlines(now: Long) {
+        if (phase != GroupPhase.IN_ROOM || cloudOffline) return
+        val payload = currentPayload ?: return
+        val transport = payload.hybridTransport ?: return
+        if (transport.active != GroupTransport.LOCAL || mediaPhase != HybridMediaPhase.LOCAL_ACTIVE) return
+        if (transport.epoch != activeLocalEpoch) return
+        if (!isCurrentLocalHost()) {
+            if (localClientEstablished && localClientDropDeadlineMs > 0L && !localClientConnected && now >= localClientDropDeadlineMs) {
+                requestAutomaticFallback(localRescueFallbackReason, localRescueFallbackMessage)
+            }
+            return
+        }
+        val expiredPeer = hostPeerDropDeadlines.entries.firstOrNull { now >= it.value }?.key ?: return
+        val stillAdmitted = payload.view.members.any {
+            it.lease.deviceId == expiredPeer && it.status == GroupMemberStatus.ADMITTED
+        }
+        if (!stillAdmitted || expiredPeer in hostPeerChannels) {
+            hostPeerDropDeadlines.remove(expiredPeer)
+        } else {
+            requestAutomaticFallback("LOCAL_LINK_LOST", "有队友离开本地直连范围，正在整组切至云端兜底")
         }
     }
 
@@ -2928,6 +3030,13 @@ internal class GroupHybridSessionOrchestrator(
         recoveryDeadline = null
         nextRetryAtMs = 0L
         cloudOffline = false
+        localClientEstablished = false
+        localClientConnected = false
+        localClientNetworkReady = false
+        localClientChannel = null
+        localConnectDeadlineMs = 0L
+        clearLocalRescueState()
+        hostPeerDropDeadlines.clear()
         rtcToken = null
         rtcRefreshInFlight = false
         rtcRefreshRetryAtMs = 0L
@@ -2935,6 +3044,7 @@ internal class GroupHybridSessionOrchestrator(
         networkMediaState = GroupNetworkMediaState.IDLE
         activeSpeakerIds = emptySet()
         fallbackRequestedEpoch = null
+        suppressDeadlineEvaluation = false
         manualSwitchInFlight = false
         lastTransport = null
         lastTransportEpoch = 0L
@@ -3009,12 +3119,12 @@ internal class GroupHybridSessionOrchestrator(
         private const val RETRY_INTERVAL_MS = 2_000L
         private const val RTC_RETRY_INTERVAL_MS = 5_000L
         private const val LOCAL_CONNECT_TIMEOUT_MS = 20_000L
-        internal const val LOCAL_PEER_DROP_GRACE_MS = 13_000L
+        internal const val LOCAL_MEMBER_FALLBACK_DEADLINE_MS = 5_000L
+        private const val LOCAL_MEMBER_LOSS_RESCUE_INTERVAL_MS = 2_000L
+        internal const val LOCAL_PEER_DROP_GRACE_MS = 7_000L
         internal const val LOCAL_SELF_RESCUE_MAX_ATTEMPTS = 3
         internal const val LOCAL_SELF_RESCUE_WINDOW_MS = 10_000L
         internal const val LOCAL_SELF_RESCUE_RETRY_INTERVAL_MS = 3_000L
-        // A cached network attempt may be followed by a fresh BLE bootstrap and Wi-Fi join.
-        private const val LEGACY_PEER_DROP_GRACE_MS = 2 * LOCAL_CONNECT_TIMEOUT_MS + LOCAL_SELF_RESCUE_RETRY_INTERVAL_MS
         internal const val LOCAL_MEDIA_RESTART_MAX_COUNT = 2
         internal const val LOCAL_MEDIA_RESTART_WINDOW_MS = 10_000L
         private const val DEFAULT_P2P_GO_ADDRESS = "192.168.49.1"

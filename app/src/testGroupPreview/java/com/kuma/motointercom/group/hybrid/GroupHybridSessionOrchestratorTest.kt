@@ -706,7 +706,7 @@ class GroupHybridSessionOrchestratorTest {
     }
 
     @Test
-    fun memberLocalSelfRescueRetriesThreeTimesInTenSecondsAndHoldsIndefinitelyWhenCloudOffline() {
+    fun memberLocalSelfRescueRetriesThreeTimesInFiveSecondsAndHoldsIndefinitelyWhenCloudOffline() {
         var now = 50_000L
         val effects = mutableListOf<GroupHybridEffect>()
         val orchestrator = GroupHybridSessionOrchestrator(
@@ -768,49 +768,53 @@ class GroupHybridSessionOrchestratorTest {
         )
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalControl(1L, ch1, GroupControl.Roster(roster)))
 
+        val t0 = now
         effects.clear()
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, ch1))
         assertTrue("Must NOT switch to CLOUD on first local disconnect", effects.none { it is GroupHybridEffect.SwitchTransport })
         assertEquals(1, effects.filterIsInstance<GroupHybridEffect.ConnectLocalDirect>().size)
 
         effects.clear()
-        now += 3_000L
-        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, initialJoin.attempt))
+        now = t0 + 2_000L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
         assertTrue("Must NOT switch to CLOUD on attempt 2", effects.none { it is GroupHybridEffect.SwitchTransport })
         assertEquals(1, effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().size)
 
         effects.clear()
-        now += 3_000L
+        now = t0 + 4_000L
         orchestrator.dispatch(GroupSessionEvent.Tick)
         assertTrue("Must NOT switch to CLOUD on attempt 3", effects.none { it is GroupHybridEffect.SwitchTransport })
-        assertEquals(1, effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().size)
+        val thirdDirect = effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single()
+        assertNull("Attempt 3 must drop the stale frequency", thirdDirect.preset.frequencyMhz)
 
         effects.clear()
         orchestrator.dispatchInternal(
             GroupHybridInternalEvent.PollFailed(op, GroupCloudException(0, "NETWORK_ERROR", "无公网"))
         )
         assertTrue(orchestrator.snapshot.cloudOffline)
-        now += 15_000L
         effects.clear()
+        now = t0 + 5_000L
         orchestrator.dispatch(GroupSessionEvent.Tick)
-        assertTrue("Tunnel guardrail must NOT report LOCAL_LINK_LOST while cloudOffline", effects.none { it is GroupHybridEffect.SwitchTransport })
-        assertEquals(1, effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().size)
+        assertTrue("Cloud offline must NOT request switch at the 5s deadline", effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        effects.clear()
+        now = t0 + 6_000L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Cloud offline must keep retrying local rescue past the deadline", effects.any { it is GroupHybridEffect.JoinLocalDirect })
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
 
         effects.clear()
         orchestrator.dispatchInternal(
             GroupHybridInternalEvent.Resumed(op, CloudResumeResult(true, 1L, localSnap, null))
         )
         assertFalse(orchestrator.snapshot.cloudOffline)
-        now += 1_000L
-        effects.clear()
-        orchestrator.dispatch(GroupSessionEvent.Tick)
         val sw = effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
         assertEquals(GroupTransport.CLOUD, sw.target)
         assertEquals("LOCAL_LINK_LOST", sw.reason)
     }
 
     @Test
-    fun fastHostPeerDropGraceIsThirteenSecondsAndAudioJitterRestartsInPlaceWithoutSwitchingToCloud() {
+    fun hostPeerDropGraceIsSevenSecondsAndAudioJitterRestartsInPlaceWithoutSwitchingToCloud() {
         var now = 20_000L
         val effects = mutableListOf<GroupHybridEffect>()
         val orchestrator = GroupHybridSessionOrchestrator(
@@ -862,9 +866,9 @@ class GroupHybridSessionOrchestratorTest {
 
         effects.clear()
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, peerChannel))
-        now += 12_000L
+        now += 6_000L
         orchestrator.dispatch(GroupSessionEvent.Tick)
-        assertTrue("Host must wait full 13s grace before fallback", effects.none { it is GroupHybridEffect.SwitchTransport })
+        assertTrue("Host must wait full 7s before fallback", effects.none { it is GroupHybridEffect.SwitchTransport })
         now += 1_000L
         orchestrator.dispatch(GroupSessionEvent.Tick)
         val sw = effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
@@ -1155,49 +1159,61 @@ class GroupHybridSessionOrchestratorTest {
         }
         completeHandshake(oldChannel, auth)
         host.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, oldChannel))
+        val t0 = now
         effects.clear()
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, join.attempt))
         assertEquals(match, effects.filterIsInstance<GroupHybridEffect.JoinLocalNetwork>().single().match)
         assertEquals(oldChannel, effects.filterIsInstance<GroupHybridEffect.CloseLocalChannel>().single().channel)
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
         effects.clear()
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, oldChannel))
-        now += 12_001
+
+        // Duplicate/no-callback reconnect event must neither reset T0 nor extend the 5s deadline.
+        now = t0 + 1_000L
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, join.attempt))
         orchestrator.dispatch(GroupSessionEvent.Tick)
         assertTrue(effects.none { it is GroupHybridEffect.JoinLocalNetwork || it is GroupHybridEffect.StartLocalSearch })
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+
         if (cachedFailureCallback) {
+            effects.clear()
             orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkFailed(1L, join.attempt, "凭据已变更"))
         } else {
-            now += 7_998
+            // Missing callback: the next 2s rescue tick must abandon the cached network and rediscover.
+            now = t0 + 2_000L
+            effects.clear()
             orchestrator.dispatch(GroupSessionEvent.Tick)
-            host.dispatch(GroupSessionEvent.Tick)
-            assertTrue(effects.none { it is GroupHybridEffect.StartLocalSearch || it is GroupHybridEffect.SwitchTransport })
-            now += 1
-            orchestrator.dispatch(GroupSessionEvent.Tick)
+            orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, join.attempt))
+            assertTrue(effects.none { it is GroupHybridEffect.JoinLocalNetwork })
         }
         val retry = effects.filterIsInstance<GroupHybridEffect.StartLocalSearch>().single()
         assertEquals("123456", retry.code.digits)
         assertNotEquals(join.attempt, retry.attempt)
+        effects.clear()
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkReady(1L, join.attempt))
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkFailed(1L, join.attempt, "旧网络的延迟回调"))
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalFound(1L, join.attempt, listOf(match)))
-        assertTrue(effects.none { it is GroupHybridEffect.ConnectLocalControl || it is GroupHybridEffect.JoinLocalNetwork })
+        assertTrue(effects.none { it is GroupHybridEffect.ConnectLocalControl || it is GroupHybridEffect.JoinLocalNetwork || it is GroupHybridEffect.StartLocalSearch })
         if (rescanTimesOut) {
-            now += 19_999
-            host.dispatch(GroupSessionEvent.Tick)
+            now = t0 + 4_000L
+            effects.clear()
             orchestrator.dispatch(GroupSessionEvent.Tick)
-            assertTrue((hostEffects + effects).none { it is GroupHybridEffect.SwitchTransport })
-            now += 1
-            orchestrator.dispatch(GroupSessionEvent.Tick)
-            assertEquals(GroupTransport.CLOUD, effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
             assertEquals(1, effects.filterIsInstance<GroupHybridEffect.StartLocalSearch>().size)
+            assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+            now = t0 + 4_999L
+            effects.clear()
+            orchestrator.dispatch(GroupSessionEvent.Tick)
+            assertTrue("No fallback before the 5s deadline", effects.none { it is GroupHybridEffect.SwitchTransport })
+            now = t0 + 5_000L
+            effects.clear()
+            orchestrator.dispatch(GroupSessionEvent.Tick)
+            host.dispatch(GroupSessionEvent.Tick)
+            assertEquals(GroupTransport.CLOUD, effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+            assertEquals("LOCAL_LINK_LOST", effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().reason)
+            assertTrue(hostEffects.none { it is GroupHybridEffect.SwitchTransport })
             return
         }
-        now += 12_000
-        orchestrator.dispatch(GroupSessionEvent.Tick)
-        host.dispatch(GroupSessionEvent.Tick)
-        assertTrue(hostEffects.none { it is GroupHybridEffect.SwitchTransport })
-        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
-        assertEquals(1, effects.filterIsInstance<GroupHybridEffect.StartLocalSearch>().size)
+        now = t0 + 2_500L
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalFound(1L, retry.attempt, listOf(match)))
         assertEquals(match, effects.filterIsInstance<GroupHybridEffect.JoinLocalNetwork>().single().match)
         assertTrue(effects.none { it is GroupHybridEffect.JoinLocalDirect })
@@ -1205,12 +1221,25 @@ class GroupHybridSessionOrchestratorTest {
         orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkReady(1L, retry.attempt))
         val newAuth = effects.filterIsInstance<GroupHybridEffect.ConnectLocalControl>().single().context
         completeHandshake(newChannel, newAuth)
-        now += 45_000
+
+        // Recovery inside the window cancels both member and host deadlines.
+        now = t0 + 6_000L
+        effects.clear()
+        hostEffects.clear()
+        host.dispatch(GroupSessionEvent.Tick)
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        now = t0 + 8_000L
         host.dispatch(GroupSessionEvent.Tick)
         orchestrator.dispatch(GroupSessionEvent.Tick)
         assertTrue((hostEffects + effects).none { it is GroupHybridEffect.SwitchTransport })
+
+        val t1 = now
         host.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, newChannel))
-        now += 43_000
+        hostEffects.clear()
+        now = t1 + 6_000L
+        host.dispatch(GroupSessionEvent.Tick)
+        assertTrue(hostEffects.none { it is GroupHybridEffect.SwitchTransport })
+        now = t1 + 7_000L
         host.dispatch(GroupSessionEvent.Tick)
         assertEquals("LOCAL_LINK_LOST", hostEffects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().reason)
     }
@@ -1351,5 +1380,850 @@ class GroupHybridSessionOrchestratorTest {
         )
         assertEquals(GroupPhase.IN_ROOM, validOrchestrator.snapshot.phase)
         assertEquals(1, validEffects.filterIsInstance<GroupHybridEffect.JoinRtc>().size)
+    }
+
+    @Test
+    fun memberFastPathRetriesAtZeroTwoFourSecondsAndSwitchesAtFiveSecondDeadline() {
+        val clock = Clock(100_000L)
+        val fixture = establishMember(clock, memberSupportsPreset = true, hostProvidesPreset = true, includePresetFrequency = 2437)
+        val effects = fixture.effects
+        val orchestrator = fixture.orchestrator
+        val t0 = clock.now
+
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+        val firstDirect = effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single()
+        assertEquals(2437, firstDirect.preset.frequencyMhz)
+
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, fixture.channel))
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport || it is GroupHybridEffect.JoinLocalDirect })
+
+        clock.now = t0 + 1_999L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(effects.none { it is GroupHybridEffect.JoinLocalDirect || it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 2_000L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        val secondDirect = effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single()
+        assertNull("Second attempt must drop stale frequency and scan the band", secondDirect.preset.frequencyMhz)
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 4_000L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        val thirdDirect = effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single()
+        assertNull(thirdDirect.preset.frequencyMhz)
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 4_999L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        assertTrue("No fallback and no fourth fast attempt before T0+5s", effects.none {
+            it is GroupHybridEffect.SwitchTransport || it is GroupHybridEffect.JoinLocalDirect
+        })
+
+        clock.now = t0 + 5_000L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        val sw = effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
+        assertEquals(GroupTransport.CLOUD, sw.target)
+        assertEquals("LOCAL_LINK_LOST", sw.reason)
+        assertTrue("Requesting fallback must not drain still-usable local media", effects.none { it is GroupHybridEffect.StopLocalTransportAndMedia })
+        assertEquals(HybridMediaPhase.LOCAL_ACTIVE, orchestrator.currentMediaPhase)
+
+        effects.clear()
+        clock.now = t0 + 6_000L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Same-epoch in-flight request must be deduped", effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.ActionFailed(fixture.op, "switch_transport", GroupCloudException(0, "NETWORK_ERROR", "临时失败"))
+        )
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+        clock.now = t0 + 7_000L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals(GroupTransport.CLOUD, effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.ActionFailed(fixture.op, "switch_transport", GroupCloudException(409, "TRANSPORT_CONFLICT", "并发冲突"))
+        )
+        clock.now = t0 + 8_000L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals(GroupTransport.CLOUD, effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+
+        val cloudSnap = hybridSnapshot(
+            revision = 2L,
+            activeTransport = GroupTransport.CLOUD,
+            epoch = 2L,
+            reason = "LOCAL_LINK_LOST",
+            members = fixture.members,
+            rtcRoomId = "mcr-r5_e2_pub",
+            cooldownUntilMs = clock.now + 15_000L
+        )
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.SnapshotApplied(fixture.op, cloudSnap, null))
+        assertTrue(effects.any { it is GroupHybridEffect.StopLocalTransportAndMedia && it.epoch == 1L })
+        effects.clear()
+        clock.now += 1_000L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+    }
+
+    @Test
+    fun memberFallbackHappensOnFirstWrongPhaseTickOrValidEventAfterFiveSeconds() {
+        val clock = Clock(200_000L)
+        val fixture = establishMember(clock)
+        val t0 = clock.now
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        fixture.effects.clear()
+        for (offset in listOf(1_500L, 2_500L, 3_500L, 4_500L)) {
+            clock.now = t0 + offset
+            fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+            assertTrue("No fallback before T0+5s (offset=$offset)", fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+        }
+        assertEquals(2, fixture.effects.count { it is GroupHybridEffect.JoinLocalDirect && it.preset.frequencyMhz == null })
+        fixture.effects.clear()
+        clock.now = t0 + 5_500L
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals(GroupTransport.CLOUD, fixture.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+
+        val clock2 = Clock(300_000L)
+        val fixture2 = establishMember(clock2)
+        val t1 = clock2.now
+        fixture2.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, fixture2.channel))
+        fixture2.effects.clear()
+        clock2.now = t1 + 4_999L
+        fixture2.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture2.attempt))
+        assertTrue(fixture2.effects.none { it is GroupHybridEffect.SwitchTransport })
+        fixture2.effects.clear()
+        clock2.now = t1 + 5_000L
+        fixture2.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture2.attempt))
+        assertEquals(GroupTransport.CLOUD, fixture2.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+    }
+
+    @Test
+    fun memberCompatibilityPathRetriesCachedNetworkThenRediscoversWithinFiveSeconds() {
+        val clock = Clock(400_000L)
+        val fixture = establishMember(clock, memberSupportsPreset = false, hostProvidesPreset = true)
+        val effects = fixture.effects
+        val orchestrator = fixture.orchestrator
+        val t0 = clock.now
+
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        val cachedRetry = effects.filterIsInstance<GroupHybridEffect.JoinLocalNetwork>().single()
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 1_000L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(effects.none { it is GroupHybridEffect.JoinLocalNetwork || it is GroupHybridEffect.StartLocalSearch || it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 2_000L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        val search = effects.filterIsInstance<GroupHybridEffect.StartLocalSearch>().single()
+        assertEquals("123456", search.code.digits)
+        assertNotEquals(fixture.attempt, search.attempt)
+        assertTrue(effects.none { it is GroupHybridEffect.JoinLocalNetwork || it is GroupHybridEffect.SwitchTransport })
+
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkReady(1L, cachedRetry.attempt))
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkFailed(1L, cachedRetry.attempt, "旧网络迟到失败"))
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalFound(1L, cachedRetry.attempt, listOf(bootstrapMatch())))
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, fixture.channel))
+        assertTrue(effects.none {
+            it is GroupHybridEffect.ConnectLocalControl || it is GroupHybridEffect.JoinLocalNetwork ||
+                it is GroupHybridEffect.StartLocalSearch || it is GroupHybridEffect.SwitchTransport
+        })
+
+        clock.now = t0 + 2_500L
+        val expectedMatch = bootstrapMatch()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalFound(1L, search.attempt, listOf(expectedMatch)))
+        assertTrue(effects.any { it is GroupHybridEffect.JoinLocalNetwork && it.match === expectedMatch })
+        effects.clear()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkReady(1L, search.attempt))
+        assertTrue(effects.any { it is GroupHybridEffect.ConnectLocalControl })
+        val newChannel = UUID.randomUUID()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalAuthenticated(1L, newChannel, memberAuthContext()))
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.LocalControl(1L, newChannel, GroupControl.Roster(memberRoster(fixture.members)))
+        )
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 6_000L
+        effects.clear()
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Recovery inside the window must cancel the 5s deadline", effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        val t1 = clock.now
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, newChannel))
+        effects.clear()
+        clock.now = t1 + 4_999L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+        clock.now = t1 + 5_000L
+        orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals(GroupTransport.CLOUD, effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+    }
+
+    @Test
+    fun cloudOfflineContinuesLocalRecoveryAndResumeReevaluatesRecoveredState() {
+        val clock = Clock(500_000L)
+        val fixture = establishMember(clock)
+        val t0 = clock.now
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        fixture.orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.PollFailed(fixture.op, GroupCloudException(0, "NETWORK_ERROR", "无公网"))
+        )
+        assertTrue(fixture.orchestrator.snapshot.cloudOffline)
+        fixture.effects.clear()
+        for (offset in listOf(2_000L, 4_000L, 5_000L, 6_000L, 8_000L)) {
+            clock.now = t0 + offset
+            fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+            assertTrue("Cloud offline must not request switch at T0+${offset}ms", fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+        }
+        assertTrue("Offline local rescue must continue past the online deadline", fixture.effects.count { it is GroupHybridEffect.JoinLocalDirect } >= 4)
+
+        clock.now = t0 + 8_500L
+        fixture.effects.clear()
+        val ch2 = UUID.randomUUID()
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalAuthenticated(1L, ch2, memberAuthContext()))
+        fixture.orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.LocalControl(1L, ch2, GroupControl.Roster(memberRoster(fixture.members)))
+        )
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        fixture.effects.clear()
+        val resumedSnap = bumpSnapshotRevision(fixture.snapshot, 2L)
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.Resumed(fixture.op, CloudResumeResult(true, 1L, resumedSnap, null)))
+        assertFalse(fixture.orchestrator.snapshot.cloudOffline)
+        assertTrue("Resume must not switch once local has recovered", fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+    }
+
+    @Test
+    fun memberShortDisconnectRecoversInsideWindowAndRearmsOnNextDrop() {
+        val clock = Clock(850_000L)
+        val fixture = establishMember(clock)
+        val t0 = clock.now
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, fixture.channel))
+        assertEquals("192.168.49.1", fixture.effects.filterIsInstance<GroupHybridEffect.ConnectLocalDirect>().single().hostAddress)
+        fixture.effects.clear()
+        clock.now = t0 + 2_000L
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(fixture.effects.any { it is GroupHybridEffect.JoinLocalDirect })
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 4_999L
+        fixture.effects.clear()
+        val ch2 = UUID.randomUUID()
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalAuthenticated(1L, ch2, memberAuthContext()))
+        fixture.orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.LocalControl(1L, ch2, GroupControl.Roster(memberRoster(fixture.members)))
+        )
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+        fixture.effects.clear()
+        clock.now = t0 + 6_000L
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Disconnect recovered inside 5s must not switch to cloud", fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        val t1 = clock.now
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, ch2))
+        fixture.effects.clear()
+        clock.now = t1 + 4_999L
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+        clock.now = t1 + 5_000L
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals(GroupTransport.CLOUD, fixture.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+    }
+
+    @Test
+    fun initialJoinKeepsItsOwnRecoveryTimingAndDoesNotInheritEstablishedFiveSecondDeadline() {
+        val clock = Clock(600_000L)
+        val effects = mutableListOf<GroupHybridEffect>()
+        val members = listOf(hostMember(true), peerMember(true))
+        val fastSnap = hybridSnapshot(
+            revision = 1L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 1L,
+            members = members,
+            localCode = "123456",
+            rtcRoomId = null,
+            localP2pSsid = "DIRECT-mc-init001",
+            localP2pPassphrase = "PassphraseInit1",
+            localHostAddress = "192.168.49.1",
+            localFrequencyMhz = 2437
+        )
+        val fastOrchestrator = newMemberOrchestrator(clock, effects, memberSupportsPreset = true)
+        fastOrchestrator.dispatchInternal(GroupCloudStartRequestStart())
+        val op = effects.filterIsInstance<GroupHybridEffect.SubmitJoin>().single().operation
+        effects.clear()
+        fastOrchestrator.dispatchInternal(
+            GroupHybridInternalEvent.JoinSubmitted(
+                op,
+                CloudJoinSubmission.Admitted(CloudAdmittedSession(roomId, "sess-init", clock.now + 3_600_000L, 1L, fastSnap, null))
+            )
+        )
+        val initialJoin = effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single()
+        assertEquals(2437, initialJoin.preset.frequencyMhz)
+        val t0 = clock.now
+        effects.clear()
+        fastOrchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkFailed(1L, initialJoin.attempt, "首次入房失败"))
+        clock.now = t0 + 3_000L
+        fastOrchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+        assertTrue(effects.any { it is GroupHybridEffect.JoinLocalDirect })
+        clock.now = t0 + 5_000L
+        effects.clear()
+        fastOrchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Initial join must not inherit the established 5s deadline", effects.none { it is GroupHybridEffect.SwitchTransport })
+        clock.now = t0 + 6_000L
+        effects.clear()
+        fastOrchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(effects.any { it is GroupHybridEffect.JoinLocalDirect })
+        assertTrue(effects.none { it is GroupHybridEffect.SwitchTransport })
+        clock.now = t0 + 9_000L
+        effects.clear()
+        fastOrchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals("LOCAL_UNAVAILABLE", effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().reason)
+        assertEquals(HybridMediaPhase.LOCAL_ACTIVE, fastOrchestrator.currentMediaPhase)
+        assertTrue(effects.none { it is GroupHybridEffect.StopLocalTransportAndMedia })
+
+        val legacyClock = Clock(650_000L)
+        val legacyEffects = mutableListOf<GroupHybridEffect>()
+        val legacySnap = hybridSnapshot(
+            revision = 1L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 1L,
+            members = listOf(hostMember(false), peerMember(false)),
+            localCode = "123456",
+            rtcRoomId = null
+        )
+        val legacyOrchestrator = newMemberOrchestrator(legacyClock, legacyEffects, memberSupportsPreset = false)
+        legacyOrchestrator.dispatchInternal(GroupCloudStartRequestStart())
+        val legacyOp = legacyEffects.filterIsInstance<GroupHybridEffect.SubmitJoin>().single().operation
+        legacyEffects.clear()
+        legacyOrchestrator.dispatchInternal(
+            GroupHybridInternalEvent.JoinSubmitted(
+                legacyOp,
+                CloudJoinSubmission.Admitted(CloudAdmittedSession(roomId, "sess-legacy", legacyClock.now + 3_600_000L, 1L, legacySnap, null))
+            )
+        )
+        assertTrue(legacyEffects.any { it is GroupHybridEffect.StartLocalSearch })
+        val t1 = legacyClock.now
+        legacyClock.now = t1 + 19_999L
+        legacyEffects.clear()
+        legacyOrchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(legacyEffects.none { it is GroupHybridEffect.SwitchTransport })
+        legacyClock.now = t1 + 20_000L
+        legacyEffects.clear()
+        legacyOrchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals("LOCAL_UNAVAILABLE", legacyEffects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().reason)
+    }
+
+    @Test
+    fun explicitRefusalAndHostOwnDisconnectStillFallBackImmediately() {
+        val clock = Clock(700_000L)
+        val fixture = establishMember(clock)
+        val t0 = clock.now
+        fixture.effects.clear()
+        fixture.orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.LocalControl(1L, fixture.channel, GroupControl.Refused(GroupResult.FORBIDDEN))
+        )
+        val refused = fixture.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
+        assertEquals(GroupTransport.CLOUD, refused.target)
+        assertEquals("LOCAL_UNAVAILABLE", refused.reason)
+        assertEquals(t0, clock.now)
+        assertEquals(HybridMediaPhase.LOCAL_ACTIVE, fixture.orchestrator.currentMediaPhase)
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.StopLocalTransportAndMedia })
+
+        val hostClock = Clock(750_000L)
+        val host = startLocalHostSession(hostClock, listOf(hostMember(true), peerMember(true)), hostSupportsPreset = true)
+        hostClock.now += 1_000L
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, host.attempt))
+        val hostLost = host.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
+        assertEquals(GroupTransport.CLOUD, hostLost.target)
+        assertEquals("LOCAL_HOST_LOST", hostLost.reason)
+        assertEquals(HybridMediaPhase.LOCAL_ACTIVE, host.orchestrator.currentMediaPhase)
+    }
+
+    @Test
+    fun hostPeerDropGraceIsSevenSecondsForPerPeerAndDoesNotDrainHealthyMedia() {
+        val clock = Clock(760_000L)
+        val secondId = UUID.fromString("44444444-4444-4444-8444-444444444441").toString()
+        val secondRun = UUID.fromString("44444444-4444-4444-8444-444444444442").toString()
+        val members = listOf(
+            hostMember(true),
+            peerMember(true),
+            GroupMember(GroupMemberLease(secondId, secondRun, 3, 1), role = GroupRole.MEMBER, supportsFastP2p = false)
+        )
+        val host = startLocalHostSession(clock, members, hostSupportsPreset = true)
+        val peerAChannel = joinHostPeer(host, members[1])
+        host.effects.clear()
+        val peerBChannel = joinHostPeer(host, members[2])
+        assertEquals(
+            1,
+            host.effects.filterIsInstance<GroupHybridEffect.OpenLocalMedia>().count { it.lease.peer.deviceId == secondId }
+        )
+        host.effects.clear()
+
+        val t0 = clock.now
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, peerAChannel))
+        assertTrue(host.effects.any { it is GroupHybridEffect.CloseLocalMedia && it.lease.peer.deviceId == peerId })
+        assertTrue(host.effects.none { it is GroupHybridEffect.CloseLocalMedia && it.lease.peer.deviceId == secondId })
+        assertTrue(host.effects.none { it is GroupHybridEffect.SwitchTransport || it is GroupHybridEffect.StopLocalTransportAndMedia })
+
+        host.effects.clear()
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, peerAChannel))
+        assertTrue(host.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 6_999L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Host peer drop must wait full 7s", host.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        clock.now = t0 + 7_000L
+        host.effects.clear()
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        val sw = host.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single()
+        assertEquals(GroupTransport.CLOUD, sw.target)
+        assertEquals("LOCAL_LINK_LOST", sw.reason)
+        assertTrue("Request must not preemptively drain healthy local media", host.effects.none { it is GroupHybridEffect.StopLocalTransportAndMedia })
+        assertTrue(host.effects.none { it is GroupHybridEffect.CloseLocalMedia && it.lease.peer.deviceId == secondId })
+        assertEquals(HybridMediaPhase.LOCAL_ACTIVE, host.orchestrator.currentMediaPhase)
+
+        host.effects.clear()
+        clock.now = t0 + 8_000L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Same-epoch in-flight host request must be deduped", host.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        val cloudSnap = hybridSnapshot(
+            revision = 2L,
+            activeTransport = GroupTransport.CLOUD,
+            epoch = 2L,
+            reason = "LOCAL_LINK_LOST",
+            members = members,
+            rtcRoomId = "mcr-r5_e2_pub",
+            cooldownUntilMs = clock.now + 15_000L
+        )
+        host.effects.clear()
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.SnapshotApplied(host.op, cloudSnap, null))
+        assertTrue(host.effects.any { it is GroupHybridEffect.StopLocalTransportAndMedia && it.epoch == 1L })
+        assertEquals(HybridMediaPhase.DRAINING_LOCAL, host.orchestrator.currentMediaPhase)
+        assertTrue(peerBChannel != peerAChannel)
+    }
+
+    @Test
+    fun hostPeerDropTimersCancelOnRecoveryExitOrGenerationChange() {
+        val clock = Clock(780_000L)
+        val members = listOf(hostMember(true), peerMember(true))
+        val host = startLocalHostSession(clock, members, hostSupportsPreset = true)
+        val channel = joinHostPeer(host, members[1])
+        host.effects.clear()
+        val t0 = clock.now
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, channel))
+        clock.now = t0 + 3_000L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(host.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        val recoveredChannel = joinHostPeer(host, members[1])
+        host.effects.clear()
+        clock.now = t0 + 8_000L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Peer recovery must cancel its host-side deadline", host.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        val t1 = clock.now
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, recoveredChannel))
+        host.effects.clear()
+        clock.now = t1 + 3_000L
+        val exitedSnap = hybridSnapshot(
+            revision = 2L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 1L,
+            members = listOf(members[0]),
+            localCode = "123456",
+            rtcRoomId = null,
+            localP2pSsid = "DIRECT-mc-host01",
+            localP2pPassphrase = "PassphraseHost1"
+        )
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.SnapshotApplied(host.op, exitedSnap))
+        host.effects.clear()
+        clock.now = t1 + 8_000L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Member exit must cancel its host-side deadline", host.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        val genClock = Clock(790_000L)
+        val genHost = startLocalHostSession(genClock, members, hostSupportsPreset = true)
+        val genChannel = joinHostPeer(genHost, members[1])
+        genHost.effects.clear()
+        val gt0 = genClock.now
+        genHost.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, genChannel))
+        genClock.now = gt0 + 3_000L
+        val newEpochSnap = hybridSnapshot(
+            revision = 2L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 2L,
+            reason = "LOCAL_RECOVERED",
+            members = members,
+            localCode = "654321",
+            rtcRoomId = null,
+            localP2pSsid = "DIRECT-mc-host02",
+            localP2pPassphrase = "PassphraseHost2"
+        )
+        genHost.effects.clear()
+        genHost.orchestrator.dispatchInternal(GroupHybridInternalEvent.SnapshotApplied(genHost.op, newEpochSnap))
+        assertTrue(genHost.effects.any { it is GroupHybridEffect.StopLocalTransportAndMedia && it.epoch == 1L })
+        genHost.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalTransportDisposed(1L))
+        val newHostStart = genHost.effects.filterIsInstance<GroupHybridEffect.StartLocalHostDirect>().single()
+        genHost.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalHostReady(2L, newHostStart.attempt))
+        genHost.effects.clear()
+        genClock.now = gt0 + 8_000L
+        genHost.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Generation change must cancel the old epoch peer deadline", genHost.effects.none { it is GroupHybridEffect.SwitchTransport })
+    }
+
+    @Test
+    fun hostLegacyPeerDropGraceIsAlsoSevenSeconds() {
+        val clock = Clock(795_000L)
+        val members = listOf(hostMember(false), peerMember(false))
+        val host = startLocalHostSession(clock, members, hostSupportsPreset = false)
+        val channel = joinHostPeer(host, members[1])
+        host.effects.clear()
+        val t0 = clock.now
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, channel))
+        clock.now = t0 + 6_999L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(host.effects.none { it is GroupHybridEffect.SwitchTransport })
+        clock.now = t0 + 7_000L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertEquals(GroupTransport.CLOUD, host.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+    }
+
+    @Test
+    fun hostPeerDropExpiredWhileCloudOfflineTriggersOnResumeOnlyIfPeerStillMissing() {
+        val clock = Clock(820_000L)
+        val members = listOf(hostMember(true), peerMember(true))
+        val host = startLocalHostSession(clock, members, hostSupportsPreset = true)
+        val channel = joinHostPeer(host, members[1])
+        host.effects.clear()
+        val t0 = clock.now
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, channel))
+        host.orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.PollFailed(host.op, GroupCloudException(0, "NETWORK_ERROR", "无公网"))
+        )
+        assertTrue(host.orchestrator.snapshot.cloudOffline)
+        host.effects.clear()
+        clock.now = t0 + 8_000L
+        host.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Cloud offline must not switch even after host peer deadline", host.effects.none { it is GroupHybridEffect.SwitchTransport })
+        val resumedSnap = bumpSnapshotRevision(host.snapshot, 2L)
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.Resumed(host.op, CloudResumeResult(true, 1L, resumedSnap, null)))
+        assertFalse(host.orchestrator.snapshot.cloudOffline)
+        assertEquals(GroupTransport.CLOUD, host.effects.filterIsInstance<GroupHybridEffect.SwitchTransport>().single().target)
+
+        val clock2 = Clock(830_000L)
+        val host2 = startLocalHostSession(clock2, members, hostSupportsPreset = true)
+        val channel2 = joinHostPeer(host2, members[1])
+        host2.effects.clear()
+        val t1 = clock2.now
+        host2.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, channel2))
+        host2.orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.PollFailed(host2.op, GroupCloudException(0, "NETWORK_ERROR", "无公网"))
+        )
+        clock2.now = t1 + 3_000L
+        val recoveredChannel = joinHostPeer(host2, members[1])
+        clock2.now = t1 + 9_000L
+        host2.effects.clear()
+        host2.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(host2.effects.none { it is GroupHybridEffect.SwitchTransport })
+        val resumed2 = bumpSnapshotRevision(host2.snapshot, 2L)
+        host2.orchestrator.dispatchInternal(GroupHybridInternalEvent.Resumed(host2.op, CloudResumeResult(true, 1L, resumed2, null)))
+        assertFalse(host2.orchestrator.snapshot.cloudOffline)
+        assertTrue("Recovered peer must not trigger fallback on resume", host2.effects.none { it is GroupHybridEffect.SwitchTransport })
+        assertTrue(recoveredChannel != channel2)
+    }
+
+    @Test
+    fun leavingRoomClearsFallbackTimersAndStaleEventsDoNotAffectANewSession() {
+        val clock = Clock(800_000L)
+        val fixture = establishMember(clock)
+        val t0 = clock.now
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        fixture.effects.clear()
+        fixture.orchestrator.dispatch(GroupSessionEvent.Leave)
+        assertEquals(GroupPhase.IDLE, fixture.orchestrator.snapshot.phase)
+        assertTrue(fixture.effects.any { it is GroupHybridEffect.LeaveRoom })
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalTransportDisposed(1L))
+        fixture.effects.clear()
+        clock.now = t0 + 10_000L
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Leave must clear armed fallback timers", fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, fixture.channel))
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+
+        val newSnap = hybridSnapshot(
+            revision = 1L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 10L,
+            members = fixture.members,
+            localCode = "123456",
+            rtcRoomId = null,
+            localP2pSsid = "DIRECT-mc-new001",
+            localP2pPassphrase = "PassphraseNew1",
+            localHostAddress = "192.168.49.1",
+            localFrequencyMhz = 2437
+        )
+        fixture.effects.clear()
+        fixture.orchestrator.dispatchInternal(GroupCloudStartRequestStart())
+        val op2 = fixture.effects.filterIsInstance<GroupHybridEffect.SubmitJoin>().single().operation
+        fixture.effects.clear()
+        fixture.orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.JoinSubmitted(
+                op2,
+                CloudJoinSubmission.Admitted(CloudAdmittedSession(roomId, "sess-new", clock.now + 3_600_000L, 1L, newSnap, null))
+            )
+        )
+        assertEquals(10L, fixture.effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single().epoch)
+        fixture.effects.clear()
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, fixture.attempt))
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, fixture.channel))
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+        clock.now += 6_000L
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue("Stale epoch events must not arm the new session", fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+    }
+
+    @Test
+    fun staleEpochAttemptAndChannelEventsAreIgnoredAfterEstablishedLink() {
+        val clock = Clock(900_000L)
+        val fixture = establishMember(clock)
+        fixture.effects.clear()
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(99L, fixture.channel))
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalChannelClosed(1L, UUID.randomUUID()))
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(1L, UUID.randomUUID()))
+        fixture.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkLost(99L, fixture.attempt))
+        assertTrue(fixture.effects.none {
+            it is GroupHybridEffect.SwitchTransport || it is GroupHybridEffect.JoinLocalDirect || it is GroupHybridEffect.ConnectLocalDirect
+        })
+        clock.now += 10_000L
+        fixture.effects.clear()
+        fixture.orchestrator.dispatch(GroupSessionEvent.Tick)
+        assertTrue(fixture.effects.none { it is GroupHybridEffect.SwitchTransport })
+        assertEquals(GroupPhase.IN_ROOM, fixture.orchestrator.snapshot.phase)
+        assertEquals(HybridMediaPhase.LOCAL_ACTIVE, fixture.orchestrator.currentMediaPhase)
+    }
+
+    private class Clock(var now: Long)
+
+    private data class MemberFixture(
+        val clock: Clock,
+        val effects: MutableList<GroupHybridEffect>,
+        val orchestrator: GroupHybridSessionOrchestrator,
+        val op: UUID,
+        val attempt: UUID,
+        val channel: UUID,
+        val snapshot: GroupCloudSnapshotPayload,
+        val members: List<GroupMember>
+    )
+
+    private data class HostFixture(
+        val clock: Clock,
+        val effects: MutableList<GroupHybridEffect>,
+        val orchestrator: GroupHybridSessionOrchestrator,
+        val op: UUID,
+        val attempt: UUID,
+        val snapshot: GroupCloudSnapshotPayload,
+        val members: List<GroupMember>
+    )
+
+    private fun hostMember(fast: Boolean = true): GroupMember =
+        GroupMember(GroupMemberLease(hostId, hostRun, 1, 1), role = GroupRole.OWNER, supportsFastP2p = fast)
+
+    private fun peerMember(fast: Boolean = true): GroupMember =
+        GroupMember(GroupMemberLease(peerId, peerRun, 2, 1), supportsFastP2p = fast)
+
+    private fun memberAuthContext(): GroupAuthContext =
+        GroupAuthContext(
+            GroupRoomKey(roomId, hostRun),
+            GroupAuthEndpoint(hostId, hostRun),
+            GroupAuthEndpoint(peerId, peerRun),
+            UUID.randomUUID().toString()
+        )
+
+    private fun memberRoster(members: List<GroupMember>): GroupRoster =
+        GroupRoster(
+            key = GroupRoomKey(roomId, hostRun),
+            hostId = hostId,
+            publication = 1L,
+            ended = false,
+            members = members,
+            links = emptyList(),
+            names = members.associate { it.lease.deviceId to if (it.lease.deviceId == hostId) "队长" else "队员" }
+        )
+
+    private fun bootstrapMatch(): GroupBootstrapMatch =
+        GroupBootstrapMatch(
+            GroupDescriptor(GroupRoomKey(roomId, hostRun), GroupAuthEndpoint(hostId, hostRun), "队长"),
+            GroupNetworkDescriptor(GroupWifiCredentials("DIRECT-test", "12345678"), "192.168.49.1", 8899)
+        )
+
+    private fun bumpSnapshotRevision(snapshot: GroupCloudSnapshotPayload, revision: Long): GroupCloudSnapshotPayload {
+        val view = snapshot.view
+        return snapshot.copy(
+            view = GroupCloudRoomView(
+                key = view.key,
+                revision = revision,
+                ownerId = view.ownerId,
+                ended = view.ended,
+                members = view.members,
+                maxMembers = view.maxMembers,
+                mode = view.mode,
+                hostDeviceId = view.hostDeviceId,
+                riderIncludesFormation = view.riderIncludesFormation,
+                privateInvites = view.privateInvites,
+                links = view.links
+            )
+        )
+    }
+
+    private fun GroupCloudStartRequestStart(): GroupHybridInternalEvent.Start =
+        GroupHybridInternalEvent.Start(
+            GroupCloudStartRequest.Join("https://cloud.test", GroupCloudInviteCode("123456"), GroupMode.HYBRID)
+        )
+
+    private fun newMemberOrchestrator(
+        clock: Clock,
+        effects: MutableList<GroupHybridEffect>,
+        memberSupportsPreset: Boolean
+    ): GroupHybridSessionOrchestrator = GroupHybridSessionOrchestrator(
+        endpoint = GroupAuthEndpoint(peerId, peerRun),
+        nickname = "队员",
+        nowMs = { clock.now },
+        assertWriter = {},
+        effects = { effects += it },
+        diagnostics = GroupDiagnostics {},
+        supportsFastP2p = { memberSupportsPreset }
+    )
+
+    private fun establishMember(
+        clock: Clock,
+        memberSupportsPreset: Boolean = true,
+        hostProvidesPreset: Boolean = true,
+        includePresetFrequency: Int? = 2437
+    ): MemberFixture {
+        val effects = mutableListOf<GroupHybridEffect>()
+        val members = listOf(hostMember(hostProvidesPreset), peerMember(memberSupportsPreset))
+        val snap = hybridSnapshot(
+            revision = 1L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 1L,
+            members = members,
+            localCode = "123456",
+            rtcRoomId = null,
+            localP2pSsid = if (hostProvidesPreset) "DIRECT-mc-r1001" else null,
+            localP2pPassphrase = if (hostProvidesPreset) "PassphraseR10" else null,
+            localHostAddress = "192.168.49.1",
+            localFrequencyMhz = if (hostProvidesPreset) includePresetFrequency else null
+        )
+        val orchestrator = newMemberOrchestrator(clock, effects, memberSupportsPreset)
+        orchestrator.dispatchInternal(GroupCloudStartRequestStart())
+        val op = effects.filterIsInstance<GroupHybridEffect.SubmitJoin>().single().operation
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.JoinSubmitted(
+                op,
+                CloudJoinSubmission.Admitted(CloudAdmittedSession(roomId, "sess-peer", clock.now + 3_600_000L, 1L, snap, null))
+            )
+        )
+        val initialAttempt: UUID
+        if (memberSupportsPreset && hostProvidesPreset) {
+            val joinDirect = effects.filterIsInstance<GroupHybridEffect.JoinLocalDirect>().single()
+            initialAttempt = joinDirect.attempt
+            effects.clear()
+            orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkReady(1L, joinDirect.attempt, "192.168.49.1"))
+            assertTrue(effects.any { it is GroupHybridEffect.ConnectLocalDirect })
+        } else {
+            val search = effects.filterIsInstance<GroupHybridEffect.StartLocalSearch>().single()
+            initialAttempt = search.attempt
+            effects.clear()
+            orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalFound(1L, search.attempt, listOf(bootstrapMatch())))
+            val joinNetwork = effects.filterIsInstance<GroupHybridEffect.JoinLocalNetwork>().single()
+            effects.clear()
+            orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalNetworkReady(1L, joinNetwork.attempt))
+            assertTrue(effects.any { it is GroupHybridEffect.ConnectLocalControl })
+        }
+        val channel = UUID.randomUUID()
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalAuthenticated(1L, channel, memberAuthContext()))
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.LocalControl(1L, channel, GroupControl.Roster(memberRoster(members)))
+        )
+        effects.clear()
+        return MemberFixture(clock, effects, orchestrator, op, initialAttempt, channel, snap, members)
+    }
+
+    private fun startLocalHostSession(
+        clock: Clock,
+        members: List<GroupMember>,
+        hostSupportsPreset: Boolean
+    ): HostFixture {
+        val effects = mutableListOf<GroupHybridEffect>()
+        val snap = hybridSnapshot(
+            revision = 1L,
+            activeTransport = GroupTransport.LOCAL,
+            epoch = 1L,
+            members = members,
+            localCode = "123456",
+            rtcRoomId = null,
+            localP2pSsid = if (hostSupportsPreset) "DIRECT-mc-host01" else null,
+            localP2pPassphrase = if (hostSupportsPreset) "PassphraseHost1" else null,
+            localHostAddress = "192.168.49.1",
+            localFrequencyMhz = if (hostSupportsPreset) 2437 else null
+        )
+        val orchestrator = GroupHybridSessionOrchestrator(
+            endpoint = GroupAuthEndpoint(hostId, hostRun),
+            nickname = "队长",
+            nowMs = { clock.now },
+            assertWriter = {},
+            effects = { effects += it },
+            diagnostics = GroupDiagnostics {},
+            supportsFastP2p = { hostSupportsPreset }
+        )
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.Start(GroupCloudStartRequest.Create("https://cloud.test", false, GroupMode.HYBRID)))
+        val op = effects.filterIsInstance<GroupHybridEffect.CreateHybridRoom>().single().operation
+        effects.clear()
+        orchestrator.dispatchInternal(
+            GroupHybridInternalEvent.Created(op, CloudAdmittedSession(roomId, "sess-host", clock.now + 3_600_000L, 1L, snap, null))
+        )
+        val attempt = if (hostSupportsPreset) {
+            effects.filterIsInstance<GroupHybridEffect.StartLocalHostDirect>().single().attempt
+        } else {
+            effects.filterIsInstance<GroupHybridEffect.StartLocalHost>().single().attempt
+        }
+        orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalHostReady(1L, attempt))
+        effects.clear()
+        return HostFixture(clock, effects, orchestrator, op, attempt, snap, members)
+    }
+
+    private fun joinHostPeer(
+        host: HostFixture,
+        member: GroupMember,
+        channel: UUID = UUID.randomUUID()
+    ): UUID {
+        val context = GroupAuthContext(
+            GroupRoomKey(roomId, hostRun),
+            GroupAuthEndpoint(hostId, hostRun),
+            GroupAuthEndpoint(member.lease.deviceId, member.lease.runtimeId),
+            UUID.randomUUID().toString()
+        )
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalAuthenticated(1L, channel, context))
+        host.orchestrator.dispatchInternal(GroupHybridInternalEvent.LocalControl(1L, channel, GroupControl.Join("队员")))
+        return channel
     }
 }
